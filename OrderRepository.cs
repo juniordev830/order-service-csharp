@@ -105,12 +105,12 @@ namespace OrderService
             }
         }
 
-        // Return a snapshot so callers cannot mutate the repository's internal list.
+        // Return a read-only snapshot detached from the repository's internal list.
         public IReadOnlyList<Order> GetAllOrders()
         {
             lock (_sync)
             {
-                return _orders.ToArray();
+                return Array.AsReadOnly(_orders.ToArray());
             }
         }
     }

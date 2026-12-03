@@ -28,7 +28,7 @@ O `OrderRepository` oferece:
 
 - `AddOrder(Order)`: valida ID, cliente, total maior que zero e status conhecido; normaliza espaços e o status para maiúsculas; rejeita IDs duplicados.
 - `GetOrderById(string)`: busca por ID; retorna `null` para ID ausente ou vazio.
-- `GetAllOrders()`: devolve um snapshot da coleção.
+- `GetAllOrders()`: devolve um snapshot somente de leitura, independente das alterações posteriores.
 - `UpdateOrderStatus(string orderId, string nextStatus)`: altera o status atomicamente ou rejeita transições inválidas. Aceita diferenças de caixa e espaços nas extremidades; repetir o status atual é idempotente.
 
 ### Máquina de estados do pedido

@@ -26,6 +26,11 @@ public sealed class OrderRepositoryTests
 
         Assert.Single(snapshot);
         Assert.IsNotType<List<Order>>(snapshot);
+        var listView = Assert.IsAssignableFrom<IList<Order>>(snapshot);
+        Assert.True(listView.IsReadOnly);
+        Assert.Throws<NotSupportedException>(() =>
+            listView[0] = new Order("ORD-FIXTURE", "Cliente fictício", 5m, "PENDING"));
+        Assert.Equal("ORD-1", snapshot[0].OrderId);
         repository.AddOrder(new Order("ORD-2", "Outro cliente", 20m, "PENDING"));
         Assert.Single(snapshot);
         Assert.Equal(2, repository.GetAllOrders().Count);

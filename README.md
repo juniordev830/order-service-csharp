@@ -58,7 +58,7 @@ Status desconhecidos e IDs vazios causam `ArgumentException`. IDs inexistentes e
 
 ## Consistência e limites
 
-O repositório mantém uma lista em memória protegida por um `lock` por instância. Leitura, criação e atualização usam o mesmo lock, evitando estados intermediários observáveis dentro da instância. Uma transição cria um novo record `Order`, preservando os snapshots anteriores.
+O repositório mantém uma lista em ordem de inclusão e um índice por ID, ambos protegidos pelo mesmo `lock` da instância. Leitura, criação e atualização usam o mesmo lock, evitando estados intermediários observáveis dentro da instância. Uma transição cria um novo record `Order`, preservando os snapshots anteriores.
 
 **Não há** banco, autenticação, eventos de domínio, auditoria, transações distribuídas ou coordenação entre múltiplas instâncias. O mecanismo não é pronto para produção e o exemplo não realiza cobranças, remessas ou entregas reais.
 

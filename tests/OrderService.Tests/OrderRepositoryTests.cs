@@ -36,6 +36,26 @@ public sealed class OrderRepositoryTests
         Assert.Equal(2, repository.GetAllOrders().Count);
     }
 
+    [Fact]
+    public void IndexKeepsOrdinalIdsOrderAndEarlierSnapshots()
+    {
+        var repository = new OrderRepository();
+        repository.AddOrder(new Order(" B-2 ", "Cliente", 10m, "PENDING"));
+        repository.AddOrder(new Order("b-2", "Cliente", 20m, "PENDING"));
+        repository.AddOrder(new Order("A-1", "Cliente", 30m, "PENDING"));
+        var before = repository.GetAllOrders();
+
+        Assert.Throws<InvalidOperationException>(
+            () => repository.AddOrder(new Order(" B-2 ", "Cliente", 10m, "PENDING")));
+        var updated = repository.UpdateOrderStatus(" B-2 ", "CONFIRMED");
+
+        Assert.Equal(updated, repository.GetOrderById("B-2"));
+        Assert.Equal("PENDING", repository.GetOrderById("b-2")?.Status);
+        Assert.Equal("PENDING", before[0].Status);
+        Assert.Equal(new[] { "B-2", "b-2", "A-1" },
+            repository.GetAllOrders().Select(order => order.OrderId));
+    }
+
     [Theory]
     [InlineData("", "Cliente", 10, "PENDING")]
     [InlineData("ORD-1", " ", 10, "PENDING")]

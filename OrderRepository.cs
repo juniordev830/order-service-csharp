@@ -11,6 +11,8 @@ namespace OrderService
     public class OrderRepository
     {
         private readonly List<Order> _orders = new();
+        // The list preserves insertion order; the index is only accessed under _sync.
+        private readonly Dictionary<string, int> _positions = new(StringComparer.Ordinal);
         private readonly object _sync = new();
 
         // The graph deliberately excludes backward transitions and terminal-state changes.
@@ -56,7 +58,7 @@ namespace OrderService
 
             lock (_sync)
             {
-                if (_orders.Any(existing => string.Equals(existing.OrderId, normalizedOrder.OrderId, StringComparison.Ordinal)))
+                if (!_positions.TryAdd(normalizedOrder.OrderId, _orders.Count))
                     throw new InvalidOperationException($"An order with ID '{normalizedOrder.OrderId}' already exists.");
 
                 _orders.Add(normalizedOrder);
@@ -77,8 +79,7 @@ namespace OrderService
 
             lock (_sync)
             {
-                var index = _orders.FindIndex(o => string.Equals(o.OrderId, normalizedId, StringComparison.Ordinal));
-                if (index < 0)
+                if (!_positions.TryGetValue(normalizedId, out var index))
                     throw new KeyNotFoundException($"Order '{normalizedId}' not found.");
 
                 var current = _orders[index];
@@ -101,7 +102,7 @@ namespace OrderService
 
             lock (_sync)
             {
-                return _orders.FirstOrDefault(o => o.OrderId == orderId.Trim());
+                return _positions.TryGetValue(orderId.Trim(), out var index) ? _orders[index] : null;
             }
         }
 

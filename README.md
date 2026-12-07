@@ -61,7 +61,13 @@ Status desconhecidos e IDs vazios causam `ArgumentException`. IDs inexistentes e
 
 O repositório mantém uma lista em ordem de inclusão e um índice por ID, ambos protegidos pelo mesmo `lock` da instância. Leitura, criação e atualização usam o mesmo lock, evitando estados intermediários observáveis dentro da instância. Uma transição cria um novo record `Order`, preservando os snapshots anteriores.
 
-**Não há** banco, autenticação, eventos de domínio, auditoria, transações distribuídas ou coordenação entre múltiplas instâncias. O mecanismo não é pronto para produção e o exemplo não realiza cobranças, remessas ou entregas reais.
+`GetOrderHistory(id)` devolve uma cópia somente de leitura do cadastro inicial e
+das transições concluídas. Cada evento registra o ID do pedido, a sequência
+por pedido, o status anterior e o novo status, além do horário UTC. Repetições
+sem mudança e operações rejeitadas não geram eventos. O histórico fica apenas
+na instância do repositório em memória, sem nomes de clientes ou valores.
+
+**Não há** banco, autenticação, eventos de integração, auditoria persistente, transações distribuídas ou coordenação entre múltiplas instâncias. O mecanismo não é pronto para produção e o exemplo não realiza cobranças, remessas ou entregas reais.
 
 ## Testes
 
@@ -76,7 +82,7 @@ O workflow `.github/workflows/ci.yml` executa build e testes em pull requests. T
 ## Próximas etapas
 
 - Separar regras de negócio em uma camada de serviço e repositório persistente.
-- Adicionar histórico/auditoria de status e eventos de domínio.
+- Persistir histórico de status e avaliar eventos de integração.
 - Expor uma API somente após autenticação, autorização, validação HTTP e testes de integração.
 - Adicionar observabilidade, operações idempotentes persistentes e tratamento de concorrência entre instâncias.
 

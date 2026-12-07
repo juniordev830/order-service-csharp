@@ -13,6 +13,7 @@ namespace OrderService
         private readonly List<Order> _orders = new();
         // The list preserves insertion order; the index is only accessed under _sync.
         private readonly Dictionary<string, int> _positions = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<OrderStatusEvent>> _history = new(StringComparer.Ordinal);
         private readonly object _sync = new();
 
         // The graph deliberately excludes backward transitions and terminal-state changes.
@@ -62,6 +63,10 @@ namespace OrderService
                     throw new InvalidOperationException($"An order with ID '{normalizedOrder.OrderId}' already exists.");
 
                 _orders.Add(normalizedOrder);
+                _history.Add(normalizedOrder.OrderId, new List<OrderStatusEvent>
+                {
+                    new(normalizedOrder.OrderId, 1, null, normalizedOrder.Status, DateTimeOffset.UtcNow)
+                });
             }
         }
 
@@ -102,8 +107,29 @@ namespace OrderService
                     throw new InvalidOperationException($"Cannot transition order from {current.Status} to {normalizedNextStatus}.");
 
                 var updated = current with { Status = normalizedNextStatus };
+                var events = _history[normalizedId];
+                events.Add(new OrderStatusEvent(normalizedId, events.Count + 1,
+                    current.Status, updated.Status, DateTimeOffset.UtcNow));
                 _orders[index] = updated;
                 return updated;
+            }
+        }
+
+        /// <summary>
+        /// Returns a detached read-only snapshot of creation and each committed transition.
+        /// The sequence is local to the order and to this repository instance.
+        /// </summary>
+        public IReadOnlyList<OrderStatusEvent> GetOrderHistory(string orderId)
+        {
+            if (string.IsNullOrWhiteSpace(orderId))
+                throw new ArgumentException("Order ID cannot be empty", nameof(orderId));
+
+            lock (_sync)
+            {
+                if (!_history.TryGetValue(orderId.Trim(), out var events))
+                    throw new KeyNotFoundException($"Order '{orderId.Trim()}' not found.");
+
+                return Array.AsReadOnly(events.ToArray());
             }
         }
 

@@ -69,7 +69,17 @@ namespace OrderService
         /// Atomically moves an existing order to an allowed state. Repeating the current
         /// status is an idempotent no-op. Unknown IDs and invalid transitions fail.
         /// </summary>
-        public Order UpdateOrderStatus(string orderId, string nextStatus)
+        public Order UpdateOrderStatus(string orderId, string nextStatus) =>
+            UpdateStatus(orderId, nextStatus, expectedStatus: null);
+
+        /// <summary>
+        /// Updates only if the current state still matches the state observed by the caller.
+        /// An outdated state is rejected even when the requested transition would be valid now.
+        /// </summary>
+        public Order UpdateOrderStatus(string orderId, string nextStatus, string expectedStatus) =>
+            UpdateStatus(orderId, nextStatus, NormalizeStatus(expectedStatus));
+
+        private Order UpdateStatus(string orderId, string nextStatus, string? expectedStatus)
         {
             if (string.IsNullOrWhiteSpace(orderId))
                 throw new ArgumentException("Order ID cannot be empty", nameof(orderId));
@@ -83,6 +93,8 @@ namespace OrderService
                     throw new KeyNotFoundException($"Order '{normalizedId}' not found.");
 
                 var current = _orders[index];
+                if (expectedStatus is not null && !string.Equals(current.Status, expectedStatus, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Order status changed from the expected {expectedStatus} to {current.Status}.");
                 if (string.Equals(current.Status, normalizedNextStatus, StringComparison.Ordinal))
                     return current;
 

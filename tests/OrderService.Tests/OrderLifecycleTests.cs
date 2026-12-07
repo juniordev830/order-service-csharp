@@ -79,6 +79,37 @@ public sealed class OrderLifecycleTests
     }
 
     [Fact]
+    public void RejectsAnOtherwiseAllowedUpdateBasedOnAnOutdatedStatus()
+    {
+        var repo = WithPendingOrder();
+        var previous = repo.GetOrderById("ORD-1")!;
+        var confirmed = repo.UpdateOrderStatus("ORD-1", " confirmed ", " pending ");
+        Assert.Same(confirmed, repo.UpdateOrderStatus("ORD-1", "CONFIRMED", "CONFIRMED"));
+        Assert.Throws<InvalidOperationException>(() =>
+            repo.UpdateOrderStatus("ORD-1", "CANCELLED", previous.Status));
+        Assert.Same(confirmed, repo.GetOrderById("ORD-1"));
+        Assert.Equal("CANCELLED", repo.UpdateOrderStatus("ORD-1", "CANCELLED", "CONFIRMED").Status);
+    }
+
+    [Fact]
+    public void OnlyOneCompetingUpdateCanConsumeTheExpectedStatus()
+    {
+        var repo = WithPendingOrder();
+        var successes = 0;
+        Parallel.For(0, 100, index =>
+        {
+            try
+            {
+                repo.UpdateOrderStatus("ORD-1", index % 2 == 0 ? "CONFIRMED" : "CANCELLED", "PENDING");
+                System.Threading.Interlocked.Increment(ref successes);
+            }
+            catch (InvalidOperationException) { }
+        });
+        Assert.Equal(1, successes);
+        Assert.Contains(repo.GetOrderById("ORD-1")?.Status, new[] { "CONFIRMED", "CANCELLED" });
+    }
+
+    [Fact]
     public void CompetingTerminalAndShippingTransitionsRemainAtomic()
     {
         var repository = WithPendingOrder();

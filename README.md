@@ -30,6 +30,7 @@ O `OrderRepository` oferece:
 - `GetOrderById(string)`: busca por ID; retorna `null` para ID ausente ou vazio.
 - `GetAllOrders()`: devolve um snapshot somente de leitura, independente das alterações posteriores.
 - `UpdateOrderStatus(string orderId, string nextStatus)`: altera o status atomicamente ou rejeita transições inválidas. Aceita diferenças de caixa e espaços nas extremidades; repetir o status atual é idempotente.
+- `UpdateOrderStatus(orderId, nextStatus, expectedStatus)`: use o estado que foi lido antes da operação. Se ele já mudou, recebe `InvalidOperationException` sem alterar o pedido. A comparação e a mudança ocorrem juntas na mesma instância em memória.
 
 ### Máquina de estados do pedido
 

@@ -78,6 +78,11 @@ que o status do pedido é o do último evento da fotografia. Um ID ausente ou
 em branco retorna `null`. Veja a
 [especificação](docs/specs/consulta-coerente-do-pedido.md).
 
+Para receber o status e o histórico da própria atualização (sem uma segunda
+consulta), use `UpdateOrderStatusWithHistory(id, nextStatus, expectedStatus)`.
+A resposta não incorpora uma transição posterior feita por outro chamador.
+Veja os [critérios](docs/specs/recibo-de-transicao.md).
+
 **Não há** banco, autenticação, eventos de integração, auditoria persistente, transações distribuídas ou coordenação entre múltiplas instâncias. O mecanismo não é pronto para produção e o exemplo não realiza cobranças, remessas ou entregas reais.
 
 ## Testes

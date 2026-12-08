@@ -9,7 +9,8 @@ namespace OrderService
             var repository = new OrderRepository();
             repository.AddOrder(new Order("ORD-2026-001", "Alice Smith", 299.99m, "PENDING"));
 
-            var confirmed = repository.UpdateOrderStatus("ORD-2026-001", "CONFIRMED");
+            var confirmation = repository.UpdateOrderStatusWithHistory("ORD-2026-001", "CONFIRMED", "PENDING");
+            var confirmed = confirmation.Order;
             Console.WriteLine($"Order {confirmed.OrderId} ({confirmed.CustomerName}): {confirmed.Status}");
 
             var shipped = repository.UpdateOrderStatus(confirmed.OrderId, "SHIPPED");

@@ -32,6 +32,11 @@ O `OrderRepository` oferece:
 - `UpdateOrderStatus(string orderId, string nextStatus)`: altera o status atomicamente ou rejeita transições inválidas. Aceita diferenças de caixa e espaços nas extremidades; repetir o status atual é idempotente.
 - `UpdateOrderStatus(orderId, nextStatus, expectedStatus)`: use o estado que foi lido antes da operação. Se ele já mudou, recebe `InvalidOperationException` sem alterar o pedido. A comparação e a mudança ocorrem juntas na mesma instância em memória.
 
+O cadastro remove espaços nas extremidades do ID e do nome. Se ainda restarem
+caracteres de controle ou separadores de linha, rejeita a inclusão sem criar
+histórico. Acentos e espaços comuns internos continuam aceitos. Veja a
+[especificação](docs/specs/campos-textuais-pedido.md).
+
 ### Máquina de estados do pedido
 
 | Status atual | Próximos estados permitidos |

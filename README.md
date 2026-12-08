@@ -72,6 +72,12 @@ por pedido, o status anterior e o novo status, além do horário UTC. Repetiçõ
 sem mudança e operações rejeitadas não geram eventos. O histórico fica apenas
 na instância do repositório em memória, sem nomes de clientes ou valores.
 
+Quando a tela precisar combinar o pedido com seu histórico, use
+`GetOrderWithHistory(id)`. A consulta captura ambos sob o mesmo lock, de modo
+que o status do pedido é o do último evento da fotografia. Um ID ausente ou
+em branco retorna `null`. Veja a
+[especificação](docs/specs/consulta-coerente-do-pedido.md).
+
 **Não há** banco, autenticação, eventos de integração, auditoria persistente, transações distribuídas ou coordenação entre múltiplas instâncias. O mecanismo não é pronto para produção e o exemplo não realiza cobranças, remessas ou entregas reais.
 
 ## Testes

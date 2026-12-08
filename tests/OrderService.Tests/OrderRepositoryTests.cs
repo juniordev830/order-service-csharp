@@ -69,6 +69,36 @@ public sealed class OrderRepositoryTests
         Assert.ThrowsAny<ArgumentException>(() => repository.AddOrder(new Order(id, customer, total, status)));
     }
 
+    [Theory]
+    [InlineData("ORD-\n1", "Cliente Exemplo")]
+    [InlineData("ORD-\t1", "Cliente Exemplo")]
+    [InlineData("ORD-1", "Cliente\rExemplo")]
+    [InlineData("ORD-1", "Cliente\u0085Exemplo")]
+    [InlineData("ORD-1", "Cliente\u2028Exemplo")]
+    [InlineData("ORD-\u20291", "Cliente Exemplo")]
+    public void AddOrderRejectsControlCharactersWithoutCreatingAnOrder(string id, string customer)
+    {
+        var repository = new OrderRepository();
+
+        Assert.Throws<ArgumentException>(
+            () => repository.AddOrder(new Order(id, customer, 10m, "PENDING")));
+        Assert.Empty(repository.GetAllOrders());
+        Assert.Null(repository.GetOrderById(id));
+        Assert.Throws<KeyNotFoundException>(() => repository.GetOrderHistory(id));
+    }
+
+    [Fact]
+    public void AddOrderPreservesOrdinaryTextAfterTrimming()
+    {
+        var repository = new OrderRepository();
+
+        repository.AddOrder(new Order("  EXEMPLO-1  ", "  Pessoa Fictícia Silva  ", 10m, " pending "));
+
+        var stored = Assert.Single(repository.GetAllOrders());
+        Assert.Equal("Pessoa Fictícia Silva", stored.CustomerName);
+        Assert.Equal("PENDING", Assert.Single(repository.GetOrderHistory("EXEMPLO-1")).Status);
+    }
+
     [Fact]
     public void AddOrderRejectsDuplicateIds()
     {

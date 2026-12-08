@@ -39,6 +39,9 @@ namespace OrderService
             return normalized;
         }
 
+        private static bool HasControlOrLineSeparator(string value) =>
+            value.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029');
+
         public void AddOrder(Order order)
         {
             if (order is null)
@@ -50,10 +53,17 @@ namespace OrderService
             if (order.TotalAmount <= 0)
                 throw new ArgumentOutOfRangeException(nameof(order), "Order total must be greater than zero.");
 
+            var normalizedId = order.OrderId.Trim();
+            var normalizedCustomer = order.CustomerName.Trim();
+            if (HasControlOrLineSeparator(normalizedId))
+                throw new ArgumentException("Order ID cannot contain control characters or line separators", nameof(order));
+            if (HasControlOrLineSeparator(normalizedCustomer))
+                throw new ArgumentException("Customer name cannot contain control characters or line separators", nameof(order));
+
             var normalizedOrder = order with
             {
-                OrderId = order.OrderId.Trim(),
-                CustomerName = order.CustomerName.Trim(),
+                OrderId = normalizedId,
+                CustomerName = normalizedCustomer,
                 Status = NormalizeStatus(order.Status)
             };
 

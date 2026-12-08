@@ -143,6 +143,22 @@ namespace OrderService
             }
         }
 
+        /// <summary>Returns the order and its history from the same point in time.</summary>
+        public OrderWithHistory? GetOrderWithHistory(string? orderId)
+        {
+            if (string.IsNullOrWhiteSpace(orderId))
+                return null;
+
+            var normalizedId = orderId.Trim();
+            lock (_sync)
+            {
+                if (!_positions.TryGetValue(normalizedId, out var index))
+                    return null;
+                return new OrderWithHistory(_orders[index],
+                    Array.AsReadOnly(_history[normalizedId].ToArray()));
+            }
+        }
+
         public Order? GetOrderById(string orderId)
         {
             if (string.IsNullOrWhiteSpace(orderId))

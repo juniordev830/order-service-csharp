@@ -59,6 +59,39 @@ public sealed class OrderSnapshotTests
             final.History.Select(item => item.Status));
     }
 
+    [Fact]
+    public void TransitionReturnsItsOwnSnapshotDespiteNextTransition()
+    {
+        var repository = NewRepository();
+        var confirmed = repository.UpdateOrderStatusWithHistory(" FICTICIO-1 ", " confirmed ", " pending ");
+        var shipped = repository.UpdateOrderStatusWithHistory("FICTICIO-1", "SHIPPED", "CONFIRMED");
+
+        Assert.Equal("CONFIRMED", confirmed.Order.Status);
+        Assert.Equal(new[] { "PENDING", "CONFIRMED" }, confirmed.History.Select(item => item.Status));
+        Assert.Throws<NotSupportedException>(() => ((IList<OrderStatusEvent>)confirmed.History).Clear());
+        Assert.Equal("SHIPPED", shipped.Order.Status);
+        Assert.Equal(shipped.Order.Status, shipped.History[^1].Status);
+        Assert.Equal(3, shipped.History[^1].Sequence);
+    }
+
+    [Fact]
+    public void TransitionSnapshotDoesNotBypassExpectedStatusOrRecordNoOp()
+    {
+        var repository = NewRepository();
+        var unchanged = repository.UpdateOrderStatusWithHistory("FICTICIO-1", "PENDING", "PENDING");
+        Assert.Equal("PENDING", unchanged.Order.Status);
+        Assert.Single(unchanged.History);
+
+        repository.UpdateOrderStatus("FICTICIO-1", "CONFIRMED");
+        Assert.Throws<InvalidOperationException>(() =>
+            repository.UpdateOrderStatusWithHistory("FICTICIO-1", "CANCELLED", "PENDING"));
+        Assert.Throws<InvalidOperationException>(() =>
+            repository.UpdateOrderStatusWithHistory("FICTICIO-1", "DELIVERED", "CONFIRMED"));
+        var current = Assert.IsType<OrderWithHistory>(repository.GetOrderWithHistory("FICTICIO-1"));
+        Assert.Equal("CONFIRMED", current.Order.Status);
+        Assert.Equal(2, current.History.Count);
+    }
+
     private static OrderRepository NewRepository()
     {
         var repository = new OrderRepository();

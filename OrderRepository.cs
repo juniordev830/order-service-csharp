@@ -94,6 +94,16 @@ namespace OrderService
         public Order UpdateOrderStatus(string orderId, string nextStatus, string expectedStatus) =>
             UpdateStatus(orderId, nextStatus, NormalizeStatus(expectedStatus));
 
+        /// <summary>Returns a snapshot of the order and history at this update's commit.</summary>
+        public OrderWithHistory UpdateOrderStatusWithHistory(string orderId, string nextStatus, string expectedStatus)
+        {
+            lock (_sync)
+            {
+                // The reentrant lock remains held until the history has also been copied.
+                return CaptureOrderWithHistory(UpdateOrderStatus(orderId, nextStatus, expectedStatus));
+            }
+        }
+
         private Order UpdateStatus(string orderId, string nextStatus, string? expectedStatus)
         {
             if (string.IsNullOrWhiteSpace(orderId))
@@ -154,10 +164,12 @@ namespace OrderService
             {
                 if (!_positions.TryGetValue(normalizedId, out var index))
                     return null;
-                return new OrderWithHistory(_orders[index],
-                    Array.AsReadOnly(_history[normalizedId].ToArray()));
+                return CaptureOrderWithHistory(_orders[index]);
             }
         }
+
+        private OrderWithHistory CaptureOrderWithHistory(Order order) =>
+            new(order, Array.AsReadOnly(_history[order.OrderId].ToArray()));
 
         public Order? GetOrderById(string orderId)
         {

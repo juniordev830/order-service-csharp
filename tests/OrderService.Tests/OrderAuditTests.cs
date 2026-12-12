@@ -77,6 +77,58 @@ public sealed class OrderAuditTests
     }
 
     [Fact]
+    public void KeepsHistoryInChronologicalOrderWhenClockMovesBackwards()
+    {
+        var start = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var clock = new AdjustableClock { Current = start };
+        var repository = new OrderRepository(clock);
+        repository.AddOrder(new Order("FICTICIO-1", "Cliente de teste", 20m, "PENDING"));
+
+        clock.Current = start.AddMinutes(4);
+        repository.UpdateOrderStatus("FICTICIO-1", "CONFIRMED");
+        clock.Current = start.AddMinutes(1);
+        var receipt = repository.UpdateOrderStatusWithHistory("FICTICIO-1", "SHIPPED", "CONFIRMED");
+        Assert.Equal(new[] { start, start.AddMinutes(4), start.AddMinutes(4) },
+            receipt.History.Select(entry => entry.OccurredAtUtc));
+
+        repository.AddOrder(new Order("FICTICIO-2", "Cliente de teste", 30m, "PENDING"));
+        Assert.Equal(start.AddMinutes(1), Assert.Single(repository.GetOrderHistory("FICTICIO-2")).OccurredAtUtc);
+
+        clock.Current = start.AddMinutes(8);
+        repository.UpdateOrderStatus("FICTICIO-1", "DELIVERED");
+        Assert.Equal(start.AddMinutes(8), repository.GetOrderHistory("FICTICIO-1")[3].OccurredAtUtc);
+        Assert.Equal(3, receipt.History.Count);
+    }
+
+    [Fact]
+    public void FailedTimeReadLeavesRegistrationAndTransitionUntouched()
+    {
+        var clock = new AdjustableClock { Fail = true };
+        var repository = new OrderRepository(clock);
+        var order = new Order("FICTICIO-1", "Cliente de teste", 20m, "PENDING");
+
+        Assert.Throws<InvalidOperationException>(() => repository.AddOrder(order));
+        Assert.Null(repository.GetOrderById(order.OrderId));
+        Assert.Empty(repository.GetAllOrders());
+
+        clock.Fail = false;
+        repository.AddOrder(order);
+        clock.Fail = true;
+        Assert.Throws<InvalidOperationException>(() =>
+            repository.UpdateOrderStatus(order.OrderId, "CONFIRMED", "PENDING"));
+        Assert.Equal("PENDING", repository.GetOrderById(order.OrderId)?.Status);
+        Assert.Single(repository.GetOrderHistory(order.OrderId));
+    }
+
+    private sealed class AdjustableClock : TimeProvider
+    {
+        public DateTimeOffset Current { get; set; }
+        public bool Fail { get; set; }
+        public override DateTimeOffset GetUtcNow() =>
+            Fail ? throw new InvalidOperationException("Relógio de teste indisponível") : Current;
+    }
+
+    [Fact]
     public void ConcurrentTransitionsProduceOneEventPerCommittedChange()
     {
         var repository = new OrderRepository();

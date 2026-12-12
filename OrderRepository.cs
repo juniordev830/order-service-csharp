@@ -16,6 +16,18 @@ namespace OrderService
         private readonly Dictionary<string, List<OrderStatusEvent>> _history = new(StringComparer.Ordinal);
         private readonly object _sync = new();
 
+        private readonly TimeProvider _clock;
+
+        public OrderRepository() : this(TimeProvider.System)
+        {
+        }
+
+        public OrderRepository(TimeProvider clock)
+        {
+            ArgumentNullException.ThrowIfNull(clock);
+            _clock = clock;
+        }
+
         // The graph deliberately excludes backward transitions and terminal-state changes.
         private static readonly IReadOnlyDictionary<string, string[]> AllowedTransitions =
             new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -69,13 +81,15 @@ namespace OrderService
 
             lock (_sync)
             {
-                if (!_positions.TryAdd(normalizedOrder.OrderId, _orders.Count))
+                if (_positions.ContainsKey(normalizedOrder.OrderId))
                     throw new InvalidOperationException($"An order with ID '{normalizedOrder.OrderId}' already exists.");
 
+                var occurredAtUtc = _clock.GetUtcNow().ToUniversalTime();
+                _positions.Add(normalizedOrder.OrderId, _orders.Count);
                 _orders.Add(normalizedOrder);
                 _history.Add(normalizedOrder.OrderId, new List<OrderStatusEvent>
                 {
-                    new(normalizedOrder.OrderId, 1, null, normalizedOrder.Status, DateTimeOffset.UtcNow)
+                    new(normalizedOrder.OrderId, 1, null, normalizedOrder.Status, occurredAtUtc)
                 });
             }
         }
@@ -128,8 +142,13 @@ namespace OrderService
 
                 var updated = current with { Status = normalizedNextStatus };
                 var events = _history[normalizedId];
+                var occurredAtUtc = _clock.GetUtcNow().ToUniversalTime();
+                var lastOccurredAtUtc = events[^1].OccurredAtUtc;
+                // Sequence still breaks ties while the wall clock catches up.
+                if (occurredAtUtc < lastOccurredAtUtc)
+                    occurredAtUtc = lastOccurredAtUtc;
                 events.Add(new OrderStatusEvent(normalizedId, events.Count + 1,
-                    current.Status, updated.Status, DateTimeOffset.UtcNow));
+                    current.Status, updated.Status, occurredAtUtc));
                 _orders[index] = updated;
                 return updated;
             }

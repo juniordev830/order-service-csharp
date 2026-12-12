@@ -68,9 +68,11 @@ O repositório mantém uma lista em ordem de inclusão e um índice por ID, ambo
 
 `GetOrderHistory(id)` devolve uma cópia somente de leitura do cadastro inicial e
 das transições concluídas. Cada evento registra o ID do pedido, a sequência
-por pedido, o status anterior e o novo status, além do horário UTC. Repetições
-sem mudança e operações rejeitadas não geram eventos. O histórico fica apenas
-na instância do repositório em memória, sem nomes de clientes ou valores.
+por pedido, o status anterior e o novo status, além do horário UTC. Se o
+relógio recuar, o evento conserva o último horário do pedido até o relógio
+alcançá-lo; a sequência indica a ordem de eventos com o mesmo horário.
+Repetições sem mudança e operações rejeitadas não geram eventos. O histórico
+fica apenas na instância do repositório em memória, sem nomes de clientes ou valores.
 
 Quando a tela precisar combinar o pedido com seu histórico, use
 `GetOrderWithHistory(id)`. A consulta captura ambos sob o mesmo lock, de modo

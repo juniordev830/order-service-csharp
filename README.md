@@ -120,6 +120,13 @@ Console.WriteLine(report.TotalMatching); // 1
 Console.WriteLine(report.CountsByStatus["PENDING"]); // 1
 ```
 
+Para consultar pedidos por faixa de valor registrado, use
+`OrderInsights.QueryByAmount(repository, minimumAmount: 20m, maximumAmount: 50m, status: "PENDING")`.
+Os limites são inclusivos e podem ser iguais; valores mínimos negativos e faixas
+invertidas são recusados. A faixa e o status são aplicados antes da paginação:
+`TotalMatching` conta apenas os pedidos selecionados, mas os totais gerais e as
+contagens por status ainda representam todo o snapshot.
+
 A ordenação usa o ID de pedido para que a paginação tenha resultado determinístico. Um relatório já gerado não muda quando outros pedidos são adicionados ou atualizados posteriormente. Pedidos inexistentes não são inventados, e páginas além do fim retornam lista vazia.
 
 **Limitações:** os totais incluem todos os pedidos, inclusive cancelados, porque refletem o valor registrado nos dados do protótipo; **não representam faturamento recebido**. A aplicação continua sem banco, API, pagamentos ou integração de vendas reais.

@@ -28,7 +28,33 @@ namespace OrderService
             OrderRepository repository,
             string? status = null,
             int page = 0,
+            int pageSize = 20) => QueryCore(repository, status, page, pageSize, null);
+
+        /// <summary>Filters page items by an inclusive range of recorded order amounts.</summary>
+        public static OrderQueryResult QueryByAmount(
+            OrderRepository repository,
+            decimal minimumAmount,
+            decimal maximumAmount,
+            string? status = null,
+            int page = 0,
             int pageSize = 20)
+        {
+            if (minimumAmount < 0m)
+                throw new ArgumentOutOfRangeException(nameof(minimumAmount),
+                    "Minimum amount must be nonnegative.");
+            if (maximumAmount < minimumAmount)
+                throw new ArgumentOutOfRangeException(nameof(maximumAmount),
+                    "Maximum amount cannot be below the minimum.");
+
+            return QueryCore(repository, status, page, pageSize, (minimumAmount, maximumAmount));
+        }
+
+        private static OrderQueryResult QueryCore(
+            OrderRepository repository,
+            string? status,
+            int page,
+            int pageSize,
+            (decimal Minimum, decimal Maximum)? amountRange)
         {
             if (repository is null)
                 throw new ArgumentNullException(nameof(repository));
@@ -58,7 +84,10 @@ namespace OrderService
             }
 
             var matching = snapshot
-                .Where(order => normalizedStatus == null || order.Status == normalizedStatus)
+                .Where(order =>
+                    (normalizedStatus == null || order.Status == normalizedStatus) &&
+                    (amountRange is not { } bounds ||
+                        (order.TotalAmount >= bounds.Minimum && order.TotalAmount <= bounds.Maximum)))
                 .OrderBy(order => order.OrderId, StringComparer.Ordinal)
                 .ToArray();
 

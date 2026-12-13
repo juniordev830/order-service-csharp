@@ -54,6 +54,33 @@ public sealed class OrderInsightsTests
     }
 
     [Fact]
+    public void AmountRangeIsInclusiveAndAppliesBeforePagination()
+    {
+        var repo = Seed();
+        var first = OrderInsights.QueryByAmount(repo, 10m, 20m, " pending ", page: 0, pageSize: 1);
+        var second = OrderInsights.QueryByAmount(repo, 10m, 20m, "PENDING", page: 1, pageSize: 1);
+        Assert.Equal("ORD-A", Assert.Single(first.Items).OrderId);
+        Assert.Equal("ORD-B", Assert.Single(second.Items).OrderId);
+        Assert.Equal(2, second.TotalMatching);
+        Assert.Equal(4, second.TotalOrders);
+        Assert.Equal(100m, second.TotalAmount);
+        Assert.Equal(1, second.CountsByStatus["CANCELLED"]);
+        Assert.Empty(OrderInsights.QueryByAmount(repo, 10.01m, 19.99m).Items);
+        Assert.Equal("ORD-B", Assert.Single(OrderInsights.QueryByAmount(repo, 20m, 20m).Items).OrderId);
+    }
+
+    [Fact]
+    public void InvalidAmountBoundsAreRejectedEvenForEmptyRepository()
+    {
+        var empty = new OrderRepository();
+        Assert.Equal("minimumAmount", Assert.Throws<ArgumentOutOfRangeException>(
+            () => OrderInsights.QueryByAmount(empty, -0.01m, 20m)).ParamName);
+        Assert.Equal("maximumAmount", Assert.Throws<ArgumentOutOfRangeException>(
+            () => OrderInsights.QueryByAmount(empty, 20m, 19.99m)).ParamName);
+        Assert.Empty(OrderInsights.QueryByAmount(empty, 0m, decimal.MaxValue).Items);
+    }
+
+    [Fact]
     public void ReportIsIndependentFromSubsequentRepositoryChanges()
     {
         var repo = Seed();

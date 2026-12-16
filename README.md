@@ -16,11 +16,26 @@ Instale o .NET SDK 8. Na raiz do repositório:
 
 ```bash
 dotnet restore
-dotnet build --configuration Release
-dotnet run
+dotnet build --no-restore --configuration Release
+dotnet run --no-build --configuration Release
 ```
 
-A demonstração cria um pedido e percorre o fluxo `PENDING → CONFIRMED → SHIPPED → DELIVERED`. Nenhuma transação financeira real é realizada.
+### O que conferir na primeira execução
+
+A demonstração começa com um pedido fictício em `PENDING`, depois imprime
+`CONFIRMED`, `SHIPPED` e `DELIVERED`, nessa ordem. Procure pelo ID
+`ORD-2026-001` nas três linhas e por `Delivered: 1` no fechamento.
+A linha `Orders: 1` traz o valor registrado, cuja apresentação segue a
+configuração regional do ambiente.
+
+Execute o mesmo `dotnet run` novamente: você verá o mesmo pedido e a mesma
+contagem, não dois pedidos. Cada processo cria um repositório novo em memória.
+O exemplo confirma a máquina de estados, não uma cobrança ou entrega real.
+
+Se o build ou a execução não encontrar o projeto, confira se você está no
+diretório que contém `OrderService.csproj`. Use o comando de testes da seção
+[Testes](#testes) para validar também os casos de erro e concorrência, que
+não são mostrados pela execução de demonstração.
 
 ## Regras de negócio
 

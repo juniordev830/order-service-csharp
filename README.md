@@ -4,6 +4,33 @@
 
 Projeto educacional de Engenharia de Software em **C# e .NET 8** que modela pedidos com regras de negócio, transições de estado atômicas e testes de concorrência. É uma aplicação de console que usa dados em memória: **não é uma API HTTP, não usa banco de dados e não persiste pedidos entre execuções**.
 
+## Mapa da arquitetura
+
+<!-- mapa-arquitetura: referencia-2026-12-17 -->
+
+A [demonstração de console](Program.cs) usa pedidos em memória. A [classe do repositório](OrderRepository.cs) concentra as operações de estado; as consultas e resumos operam sobre os pedidos retornados. Não há API HTTP nem persistência.
+
+```mermaid
+flowchart TD
+  subgraph MAPA["Fluxo do projeto"]
+    A("Demonstração no terminal<br/>Program.cs")
+    B("Modelos e estados<br/>Order.cs")
+    C("Operações em memória<br/>OrderRepository.cs")
+    D("Consulta e agrupamento<br/>OrderInsights.cs")
+    E("Resumo financeiro<br/>OrderFinancials.cs")
+    A -->|"cadastra e muda estado em"| C
+    C -->|"armazena pedidos do modelo"| B
+    A -->|"usa consulta de"| D
+    D -->|"lê uma visão de"| C
+    E -->|"lê uma visão de"| C
+  end
+  classDef card fill:#f1f3ff,stroke:#8b80ad,color:#222440
+  classDef output fill:#e6f4ea,stroke:#82a993,color:#20362b
+  class A,B,C,D card
+  class E output
+  style MAPA fill:#e4e8fb,stroke:#9b8cba,color:#232642
+```
+
 ## Tecnologias
 
 - C# / .NET 8 e records imutáveis

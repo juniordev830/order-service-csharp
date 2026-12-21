@@ -171,6 +171,11 @@ contagens por status ainda representam todo o snapshot.
 
 A ordenação usa o ID de pedido para que a paginação tenha resultado determinístico. Um relatório já gerado não muda quando outros pedidos são adicionados ou atualizados posteriormente. Pedidos inexistentes não são inventados, e páginas além do fim retornam lista vazia.
 
+Use `MatchingAmount` para somar os valores registrados de **todos** os pedidos
+que correspondem aos filtros, não apenas dos itens da página. Uma página fora
+do alcance pode estar vazia e ainda assim ter um subtotal diferente de zero.
+`TotalAmount` continua sendo o valor geral, calculado na mesma fotografia.
+
 **Limitações:** os totais incluem todos os pedidos, inclusive cancelados, porque refletem o valor registrado nos dados do protótipo; **não representam faturamento recebido**. A aplicação continua sem banco, API, pagamentos ou integração de vendas reais.
 
 ## Indicadores financeiros por status de pedido

@@ -13,7 +13,11 @@ namespace OrderService
         int TotalMatching,
         int TotalOrders,
         decimal TotalAmount,
-        IReadOnlyDictionary<string, int> CountsByStatus);
+        IReadOnlyDictionary<string, int> CountsByStatus)
+    {
+        /// <summary>Recorded amount of all matching orders, independent of the page.</summary>
+        public decimal MatchingAmount { get; init; }
+    }
 
     /// <summary>
     /// Reporting and pagination over repository snapshots. No database or network.
@@ -77,34 +81,39 @@ namespace OrderService
             var counts = KnownStatuses.ToDictionary(
                 key => key, _ => 0, StringComparer.Ordinal);
             decimal totalAmount = 0m;
+            decimal matchingAmount = 0m;
+            var matching = new List<Order>();
             foreach (var order in snapshot)
             {
                 counts[order.Status] += 1;
                 totalAmount = checked(totalAmount + order.TotalAmount);
+                if (normalizedStatus != null && order.Status != normalizedStatus)
+                    continue;
+                if (amountRange is { } bounds &&
+                    (order.TotalAmount < bounds.Minimum || order.TotalAmount > bounds.Maximum))
+                    continue;
+                matching.Add(order);
+                matchingAmount = checked(matchingAmount + order.TotalAmount);
             }
-
-            var matching = snapshot
-                .Where(order =>
-                    (normalizedStatus == null || order.Status == normalizedStatus) &&
-                    (amountRange is not { } bounds ||
-                        (order.TotalAmount >= bounds.Minimum && order.TotalAmount <= bounds.Maximum)))
-                .OrderBy(order => order.OrderId, StringComparer.Ordinal)
-                .ToArray();
 
             // Long arithmetic avoids int overflow when requesting large pages.
             long skip = (long)page * pageSize;
-            var items = skip >= matching.Length
+            var items = skip >= matching.Count
                 ? Array.Empty<Order>()
-                : matching.Skip((int)skip).Take(pageSize).ToArray();
+                : matching.OrderBy(order => order.OrderId, StringComparer.Ordinal)
+                    .Skip((int)skip).Take(pageSize).ToArray();
 
             return new OrderQueryResult(
                 Array.AsReadOnly(items),
                 page,
                 pageSize,
-                matching.Length,
+                matching.Count,
                 snapshot.Count,
                 totalAmount,
-                new ReadOnlyDictionary<string, int>(counts));
+                new ReadOnlyDictionary<string, int>(counts))
+            {
+                MatchingAmount = matchingAmount,
+            };
         }
     }
 }

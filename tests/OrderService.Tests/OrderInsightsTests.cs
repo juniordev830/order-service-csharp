@@ -70,6 +70,21 @@ public sealed class OrderInsightsTests
     }
 
     [Fact]
+    public void MatchingAmountTotalsAllFilteredOrdersNotJustTheCurrentPage()
+    {
+        var repo = Seed();
+        var first = OrderInsights.QueryByAmount(repo, 10m, 20m, "PENDING", pageSize: 1);
+        var beyond = OrderInsights.QueryByAmount(repo, 10m, 20m, "PENDING", page: 8, pageSize: 1);
+        Assert.Single(first.Items);
+        Assert.Empty(beyond.Items);
+        Assert.Equal(30m, first.MatchingAmount);
+        Assert.Equal(30m, beyond.MatchingAmount);
+        Assert.Equal(100m, first.TotalAmount);
+        Assert.Equal(0m, OrderInsights.Query(repo, "DELIVERED").MatchingAmount);
+        Assert.Equal(100m, OrderInsights.Query(repo).MatchingAmount);
+    }
+
+    [Fact]
     public void InvalidAmountBoundsAreRejectedEvenForEmptyRepository()
     {
         var empty = new OrderRepository();

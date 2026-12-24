@@ -24,6 +24,7 @@ flowchart TD
     H -->|"admite mutações e aguarda recibo"| Q
     Q -->|"executa mutação atômica"| C
     H -->|"consulta"| D
+    H -->|"resumo anônimo"| E
     C -->|"armazena pedidos do modelo"| B
     A -->|"usa consulta de"| D
     D -->|"lê uma visão de"| C
@@ -117,6 +118,7 @@ Não coloque dados reais de clientes neste demonstrador.
 | Método e caminho | Entrada | Resposta |
 |---|---|---|
 | POST /orders | `{"orderId":"DEMO-1","customerName":"Exemplo","totalAmount":49.90}` | 201, recibo de criação atômico (PENDING) |
+| GET /summary/orders | token obrigatório | 200, resumo financeiro agregado, sem IDs, nomes ou histórico; 422 em overflow |
 | GET /orders | status opcional, page (0+), pageSize (1–100) | 200, snapshot e indicadores |
 | GET /orders/DEMO-1 | ID | 200, pedido e histórico coerentes |
 | PATCH /orders/DEMO-1/status | `{"nextStatus":"CONFIRMED","expectedStatus":"PENDING"}` | 200, recibo de transição |
@@ -274,3 +276,11 @@ Consulte o [guia técnico de validação](docs/GUIA_DE_VALIDACAO.md) antes de al
 ## Código e roteiro de estudo
 
 Quais invariantes devem permanecer verdadeiras quando duas transições chegam ao mesmo tempo? O [guia de engenharia reversa](docs/ENGENHARIA_REVERSA.md) reúne o mapa dos módulos e uma pergunta técnica baseada no projeto.
+
+## Candidato interno e privacidade
+
+O [guia do candidato 0.1.1](docs/CANDIDATO.md) documenta o ZIP reproduzível,
+validação do processo extraído e benchmark. `GET /summary/orders` retorna
+valores registrados agrupados, sem dados de identificação dos pedidos.
+Exige token e usa `Cache-Control: no-store`; não representa receita ou pagamento.
+A licença autoral continua pendente.

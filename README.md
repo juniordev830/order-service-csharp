@@ -13,7 +13,7 @@ A [demonstração de console](Program.cs) usa pedidos em memória. A [classe do 
 ```mermaid
 flowchart TD
   subgraph MAPA["Fluxo do projeto"]
-    A("Demonstração no terminal<br/>Program.cs")
+    A("Demonstração / resumo JSON<br/>Program.cs")
     B("Modelos e estados<br/>Order.cs")
     C("Operações em memória<br/>OrderRepository.cs")
     D("Consulta e agrupamento<br/>OrderInsights.cs")
@@ -63,6 +63,19 @@ Se o build ou a execução não encontrar o projeto, confira se você está no
 diretório que contém `OrderService.csproj`. Use o comando de testes da seção
 [Testes](#testes) para validar também os casos de erro e concorrência, que
 não são mostrados pela execução de demonstração.
+
+### Resumo de demonstração sem identificadores
+
+```bash
+dotnet run --project OrderService.csproj -- --summary
+```
+
+Retorna apenas JSON com `totalOrders`, `recordedAmount` e
+`countsByStatus` (incluindo os estados com zero). Na amostra há um pedido
+entregue com valor registrado de 299,99; não há ID, nome do cliente ou histórico
+na saída. O valor é decimal, não indica pagamento, receita ou moeda. O comando
+`--help` mostra a sintaxe sem rodar a demonstração, e opções inválidas retornam
+2. Sem argumentos, o exemplo anterior é preservado.
 
 ## Regras de negócio
 

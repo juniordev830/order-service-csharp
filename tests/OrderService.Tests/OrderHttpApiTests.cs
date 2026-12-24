@@ -95,6 +95,43 @@ public sealed class OrderHttpApiTests
     }
 
     [Fact]
+    public async Task FinancialSummaryRequiresTokenAndOmitsPrivateFields()
+    {
+        var repository = new OrderRepository();
+        repository.AddOrder(new Order("PRIVATE-ID", "PRIVATE-CUSTOMER", 49.90m, "PENDING"));
+        repository.AddOrder(new Order("OTHER-ID", "Other Customer", 10.10m, "CANCELLED"));
+        await using var app = OrderHttpApi.Create(repository, Token, 0);
+        await app.StartAsync();
+        try
+        {
+            var address = Assert.Single(app.Services.GetRequiredService<IServer>()
+                .Features.Get<IServerAddressesFeature>()!.Addresses);
+            using var client = new HttpClient { BaseAddress = new Uri(address) };
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/summary/orders")).StatusCode);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+            using var response = await client.GetAsync("/summary/orders");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("PRIVATE", body);
+            Assert.DoesNotContain("OTHER-ID", body);
+            Assert.DoesNotContain("Other Customer", body);
+            using var json = JsonDocument.Parse(body);
+            Assert.Equal(2, json.RootElement.GetProperty("orderCount").GetInt32());
+            Assert.Equal(60m, json.RootElement.GetProperty("recordedTotal").GetDecimal());
+            Assert.Equal(49.90m, json.RootElement.GetProperty("inProgressAmount").GetDecimal());
+            Assert.Equal(10.10m, json.RootElement.GetProperty("cancelledAmount").GetDecimal());
+            Assert.Equal(0m, json.RootElement.GetProperty("deliveredAmount").GetDecimal());
+            Assert.Equal(30m, json.RootElement.GetProperty("averageOrderAmount").GetDecimal());
+            Assert.Equal(7, json.RootElement.EnumerateObject().Count());
+            Assert.Equal(2, repository.GetAllOrders().Count);
+            repository.AddOrder(new Order("OVERFLOW", "Synthetic", decimal.MaxValue, "PENDING"));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.GetAsync("/summary/orders")).StatusCode);
+        }
+        finally { await app.StopAsync(); }
+    }
+
+    [Fact]
     public void CreationReceiptRemainsAtCreationEvenWhenTheOrderTransitions()
     {
         var repository = new OrderRepository();

@@ -30,3 +30,4 @@ jobs:
           fi
       - run: dotnet build --no-restore --configuration Release
       - run: dotnet test tests/OrderService.Tests/OrderService.Tests.csproj --configuration Release
+      - run: python3 scripts/test_candidate.py

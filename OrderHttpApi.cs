@@ -153,6 +153,12 @@ public static class OrderHttpApi
             catch (KeyNotFoundException) { return Error(404, "order_not_found"); }
             catch (InvalidOperationException) { return Error(409, "status_conflict"); }
         });
+        // Aggregate without serializing any customer, ID, or history fields.
+        app.MapGet("/summary/orders", () =>
+        {
+            try { return Results.Ok(OrderFinancials.Summarize(repository)); }
+            catch (OverflowException) { return Error(422, "amount_overflow"); }
+        });
         app.MapGet("/orders", (string? status, int? page, int? pageSize) =>
         {
             if (status is { Length: > 32 }) return Error(400, "invalid_filter");

@@ -16,6 +16,7 @@ Pedidos em memória com transições de estado concorrentes. OrderRepository con
 | [OrderFinancials.cs](../OrderFinancials.cs) | Implementação | `OrderService`, `OrderFinancialSnapshot`, `OrderFinancials`, `Summarize` |
 | [OrderInsights.cs](../OrderInsights.cs) | Implementação | `OrderService`, `OrderQueryResult`, `OrderInsights`, `Query` |
 | [OrderRepository.cs](../OrderRepository.cs) | Implementação | `OrderService`, `OrderRepository`, `AddOrder`, `NormalizeStatus`, `UpdateOrderStatus`, `GetOrderById`, `GetAllOrders` |
+| [OrderCommandProcessor.cs](../OrderCommandProcessor.cs) | Fila local limitada | `CreateAsync`, `TransitionAsync`, `StopAsync` |
 | [OrderHttpApi.cs](../OrderHttpApi.cs) | Adaptador HTTP local | `Create`, DTOs, endpoints e autenticação |
 | [Program.cs](../Program.cs) | Implementação | `OrderService`, `Program`, `Main` |
 

@@ -6,7 +6,7 @@ Biblioteca e demo em console .NET 8, com estados de pedidos em memória, com API
 
 ## Arquivos principais
 
-`Order.cs`, `OrderRepository.cs`, `OrderFinancials.cs`, `OrderInsights.cs`, `Program.cs`, `OrderHttpApi.cs` e `tests/OrderService.Tests/`.
+`Order.cs`, `OrderRepository.cs`, `OrderFinancials.cs`, `OrderInsights.cs`, `Program.cs`, `OrderHttpApi.cs`, `OrderCommandProcessor.cs` e `tests/OrderService.Tests/`.
 
 ## Validar uma alteração
 
@@ -29,3 +29,5 @@ Dados em memória desaparecem ao finalizar. Próxima etapa: contratos da camada 
 - [ ] Há teste automatizado quando o módulo comporta execução reproduzível.
 - [ ] Exemplos não contêm credenciais ou dados reais.
 - [ ] A branch pode ser revisada antes de qualquer merge na principal.
+
+A fila em memória tem testes determinísticos de saturação, cancelamento antes/depois da admissão, erro de domínio sem envenenar o worker, drenagem no encerramento e reinício vazio. O teste HTTP confirma 503 sem mutação quando os 64 lugares estão ocupados.

@@ -15,12 +15,14 @@ flowchart TD
   subgraph MAPA["Fluxo do projeto"]
     A("Demonstração / resumo JSON<br/>Program.cs")
     H("API HTTP autenticada local<br/>OrderHttpApi.cs")
+    Q("Fila limitada e worker assíncrono<br/>OrderCommandProcessor.cs")
     B("Modelos e estados<br/>Order.cs")
     C("Operações em memória<br/>OrderRepository.cs")
     D("Consulta e agrupamento<br/>OrderInsights.cs")
     E("Resumo financeiro<br/>OrderFinancials.cs")
     A -->|"cadastra e muda estado em"| C
-    H -->|"valida DTOs e delega ao domínio"| C
+    H -->|"admite mutações e aguarda recibo"| Q
+    Q -->|"executa mutação atômica"| C
     H -->|"consulta"| D
     C -->|"armazena pedidos do modelo"| B
     A -->|"usa consulta de"| D
@@ -29,7 +31,7 @@ flowchart TD
   end
   classDef card fill:#f1f3ff,stroke:#8b80ad,color:#222440
   classDef output fill:#e6f4ea,stroke:#82a993,color:#20362b
-  class A,B,C,D,H card
+  class A,B,C,D,H,Q card
   class E output
   style MAPA fill:#e4e8fb,stroke:#9b8cba,color:#232642
 ```
@@ -83,9 +85,20 @@ na saída. O valor é decimal, não indica pagamento, receita ou moeda. O comand
 
 ## API local opcional
 
-A API é uma primeira entrega do escopo REST, com transporte HTTP assíncrono
-do ASP.NET Core e operações de domínio síncronas e atômicas no repositório.
-Não é um serviço de processamento em segundo plano.
+A API usa transporte HTTP assíncrono do ASP.NET Core. Criações e transições
+são admitidas em uma fila local limitada a 64 comandos aguardando (mais um em
+execução). Um único worker assíncrono consome a fila e aplica as regras de
+domínio atômicas existentes; o HTTP aguarda o recibo efetivo, nunca retorna
+sucesso antes da mutação. Fila cheia ou encerrada retorna 503
+`command_queue_unavailable`, sem aceitar a operação. Leituras continuam
+consultando snapshots coerentes, sem esperar comandos ainda não executados.
+
+O cancelamento antes da admissão rejeita o comando; após aceito, o comando
+não é removido mesmo se o cliente desconectar. Nesse caso, consulte o estado
+pelo ID antes de tentar novamente. O encerramento normal fecha a entrada e
+drena os comandos aceitos dentro do prazo do host; interrupção abrupta ou
+prazo excedido pode perder dados e comandos. A fila é volátil; não garante
+entrega durável, idempotência após reinício ou processamento distribuído.
 
 Configure um token aleatório de 32–128 caracteres ASCII imprimíveis, mantendo-o
 fora do Git. Por exemplo, em Bash, digite um token próprio sem eco:
@@ -113,7 +126,7 @@ nomes têm até 200 caracteres. Corpo limitado a 16 KiB. Campos JSON não reconh
 são recusados. Envie JSON UTF-8 com Content-Type apropriado; tipo ou codificação
 incompatível retorna 415. Sem token válido: 401; entrada inválida: 400;
 pedido inexistente: 404; duplicidade ou transição concorrente: 409; overflow
-de relatório: 422. Requisições grandes retornam 413. Respostas não devem ser
+de relatório: 422. Requisições grandes retornam 413. Fila cheia/encerrada retorna 503. Respostas não devem ser
 cacheadas. A API rejeita Host diferente de 127.0.0.1; nem configurações
 externas nem variáveis de ambiente podem adicionar listeners por padrão.
 Logs HTTP não contêm IDs, nomes ou credenciais porque estão desabilitados.

@@ -81,9 +81,12 @@ public static class OrderHttpApi
             options.AddServerHeader = false;
             options.Limits.MaxRequestBodySize = 16 * 1024;
         });
+        builder.Services.AddSingleton(_ => new OrderCommandProcessor(repository));
+        builder.Services.AddHostedService(services => services.GetRequiredService<OrderCommandProcessor>());
         builder.Services.ConfigureHttpJsonOptions(options =>
             options.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow);
         var app = builder.Build();
+        var commands = app.Services.GetRequiredService<OrderCommandProcessor>();
         app.Use(async (context, next) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -109,6 +112,7 @@ public static class OrderHttpApi
                 if (error.StatusCode == 413) context.Response.Headers.Connection = "close";
                 await Error(error.StatusCode, "invalid_request").ExecuteAsync(context);
             }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { }
             catch (Exception) when (!context.Response.HasStarted)
             { await Error(500, "internal_error").ExecuteAsync(context); }
         });
@@ -122,9 +126,10 @@ public static class OrderHttpApi
                 return Error(400, "invalid_order");
             try
             {
-                var receipt = repository.AddOrderWithHistory(new Order(request.OrderId!, request.CustomerName, request.TotalAmount, "PENDING"));
+                var receipt = await commands.CreateAsync(new Order(request.OrderId!, request.CustomerName, request.TotalAmount, "PENDING"), context.RequestAborted);
                 return Results.Created($"/orders/{receipt.Order.OrderId}", receipt);
             }
+            catch (OrderQueueUnavailableException) { return Error(503, "command_queue_unavailable"); }
             catch (ArgumentException) { return Error(400, "invalid_order"); }
             catch (InvalidOperationException) { return Error(409, "order_exists"); }
         });
@@ -142,7 +147,8 @@ public static class OrderHttpApi
             if (!ValidId(id) || request.NextStatus is not { Length: >= 1 and <= 32 }
                 || request.ExpectedStatus is not { Length: >= 1 and <= 32 })
                 return Error(400, "invalid_status");
-            try { return Results.Ok(repository.UpdateOrderStatusWithHistory(id, request.NextStatus, request.ExpectedStatus)); }
+            try { return Results.Ok(await commands.TransitionAsync(id, request.NextStatus, request.ExpectedStatus, context.RequestAborted)); }
+            catch (OrderQueueUnavailableException) { return Error(503, "command_queue_unavailable"); }
             catch (ArgumentException) { return Error(400, "invalid_status"); }
             catch (KeyNotFoundException) { return Error(404, "order_not_found"); }
             catch (InvalidOperationException) { return Error(409, "status_conflict"); }

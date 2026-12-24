@@ -94,6 +94,17 @@ namespace OrderService
             }
         }
 
+        /// <summary>Returns the creation receipt before another caller can transition the order.</summary>
+        public OrderWithHistory AddOrderWithHistory(Order order)
+        {
+            lock (_sync)
+            {
+                // AddOrder uses the same reentrant lock and normalizes the ID.
+                AddOrder(order);
+                return CaptureOrderWithHistory(_orders[_positions[order.OrderId.Trim()]]);
+            }
+        }
+
         /// <summary>
         /// Atomically moves an existing order to an allowed state. Repeating the current
         /// status is an idempotent no-op. Unknown IDs and invalid transitions fail.

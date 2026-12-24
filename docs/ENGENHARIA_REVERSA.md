@@ -2,7 +2,7 @@
 
 ## Objetivo e fluxo
 
-Pedidos em memória com transições de estado concorrentes. OrderRepository concentra operações no estado dos pedidos. OrderFinancials e OrderInsights produzem visões derivadas para relatórios e consultas.
+Pedidos em memória com transições de estado concorrentes. OrderRepository concentra operações no estado dos pedidos. OrderFinancials e OrderInsights produzem visões derivadas para relatórios e consultas. A API HTTP opcional em loopback delega ao mesmo domínio com autenticação por token local; sem persistência ou exposição pública.
 
 **Tecnologias identificadas** · C#, .NET 8.
 
@@ -16,6 +16,7 @@ Pedidos em memória com transições de estado concorrentes. OrderRepository con
 | [OrderFinancials.cs](../OrderFinancials.cs) | Implementação | `OrderService`, `OrderFinancialSnapshot`, `OrderFinancials`, `Summarize` |
 | [OrderInsights.cs](../OrderInsights.cs) | Implementação | `OrderService`, `OrderQueryResult`, `OrderInsights`, `Query` |
 | [OrderRepository.cs](../OrderRepository.cs) | Implementação | `OrderService`, `OrderRepository`, `AddOrder`, `NormalizeStatus`, `UpdateOrderStatus`, `GetOrderById`, `GetAllOrders` |
+| [OrderHttpApi.cs](../OrderHttpApi.cs) | Adaptador HTTP local | `Create`, DTOs, endpoints e autenticação |
 | [Program.cs](../Program.cs) | Implementação | `OrderService`, `Program`, `Main` |
 
 ## Configuração e referências

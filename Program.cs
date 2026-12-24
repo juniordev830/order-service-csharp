@@ -7,11 +7,38 @@ namespace OrderService
     {
         public static int Main(string[] args)
         {
-            const string usage = "Usage: OrderService [--summary | --help]";
+            const string usage = "Usage: OrderService [--summary | --help | --serve [port]]";
             if (args.Length == 1 && args[0] == "--help")
             {
                 Console.WriteLine(usage);
                 return 0;
+            }
+            if (args.Length is 1 or 2 && args[0] == "--serve")
+            {
+                int port = 5080;
+                if (args.Length == 2 && (!int.TryParse(args[1], out port) || port < 1024 || port > 65535))
+                {
+                    Console.Error.WriteLine("Invalid local port (1024-65535).");
+                    return 2;
+                }
+                try
+                {
+                    var app = OrderHttpApi.Create(new OrderRepository(),
+                        Environment.GetEnvironmentVariable("ORDER_SERVICE_TOKEN") ?? "", port);
+                    Console.WriteLine($"Starting local order API on http://127.0.0.1:{port}");
+                    app.Run();
+                    return 0;
+                }
+                catch (ArgumentException)
+                {
+                    Console.Error.WriteLine("Set ORDER_SERVICE_TOKEN to a non-default visible ASCII token of 32-128 characters.");
+                    return 2;
+                }
+                catch (Exception)
+                {
+                    Console.Error.WriteLine("Unable to start the local order API.");
+                    return 1;
+                }
             }
             bool summary = args.Length == 1 && args[0] == "--summary";
             if (args.Length != 0 && !summary)

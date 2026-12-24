@@ -2,11 +2,11 @@
 
 ## Escopo confirmado
 
-Biblioteca e demo em console .NET 8, com estados de pedidos em memória, sem API nem banco.
+Biblioteca e demo em console .NET 8, com estados de pedidos em memória, com API HTTP loopback opcional autenticada; sem banco.
 
 ## Arquivos principais
 
-`Order.cs`, `OrderRepository.cs`, `OrderFinancials.cs`, `OrderInsights.cs`, `Program.cs` e `tests/OrderService.Tests/`.
+`Order.cs`, `OrderRepository.cs`, `OrderFinancials.cs`, `OrderInsights.cs`, `Program.cs`, `OrderHttpApi.cs` e `tests/OrderService.Tests/`.
 
 ## Validar uma alteração
 
@@ -16,11 +16,11 @@ Registrar o resultado dos testes no PR e conferir se a execução do GitHub Acti
 
 ## Revisão de casos críticos
 
-Verificar transições inválidas, idempotência de mudanças de estado, overflow monetário, isolamento de snapshots e concorrência em inclusão/atualização.
+Verificar transições inválidas, idempotência de mudanças de estado, overflow monetário, isolamento de snapshots e concorrência em inclusão/atualização. Os testes HTTP usam Kestrel real em porta efêmera de loopback, token fictício, requisições concorrentes, dados inválidos, limite de corpo e negação de acesso. Não há acesso à internet.
 
 ## Limites e próxima entrega
 
-Dados em memória desaparecem ao finalizar. Próxima etapa: contratos da camada de persistência e testes de recuperação de falhas antes de adicionar HTTP.
+Dados em memória desaparecem ao finalizar. Próxima etapa: contratos da camada de persistência e testes de recuperação de falhas antes de ampliar a API para além da demonstração local.
 
 ### Checklist para PR
 

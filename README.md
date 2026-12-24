@@ -2,23 +2,26 @@
 
 **Navegação** · [Tecnologias](#tecnologias) · [Requisitos e execução](#requisitos-e-execução) · [Regras de negócio](#regras-de-negócio) · [Código e estudo](docs/ENGENHARIA_REVERSA.md)
 
-Projeto educacional de Engenharia de Software em **C# e .NET 8** que modela pedidos com regras de negócio, transições de estado atômicas e testes de concorrência. É uma aplicação de console que usa dados em memória: **não é uma API HTTP, não usa banco de dados e não persiste pedidos entre execuções**.
+Projeto educacional de Engenharia de Software em **C# e .NET 8** que modela pedidos com regras de negócio, transições de estado atômicas e testes de concorrência. Inclui demonstração em console e uma API HTTP local autenticada, ambas com dados em memória: **não usa banco de dados nem persiste pedidos entre execuções**.
 
 ## Mapa da arquitetura
 
 <!-- mapa-arquitetura: referencia-2026-12-17 -->
 
-A [demonstração de console](Program.cs) usa pedidos em memória. A [classe do repositório](OrderRepository.cs) concentra as operações de estado; as consultas e resumos operam sobre os pedidos retornados. Não há API HTTP nem persistência.
+A [demonstração de console](Program.cs) usa pedidos em memória. A [classe do repositório](OrderRepository.cs) concentra as operações de estado; as consultas e resumos operam sobre os pedidos retornados. A interface HTTP local opcional utiliza o mesmo repositório; não há persistência.
 
 ```mermaid
 flowchart TD
   subgraph MAPA["Fluxo do projeto"]
     A("Demonstração / resumo JSON<br/>Program.cs")
+    H("API HTTP autenticada local<br/>OrderHttpApi.cs")
     B("Modelos e estados<br/>Order.cs")
     C("Operações em memória<br/>OrderRepository.cs")
     D("Consulta e agrupamento<br/>OrderInsights.cs")
     E("Resumo financeiro<br/>OrderFinancials.cs")
     A -->|"cadastra e muda estado em"| C
+    H -->|"valida DTOs e delega ao domínio"| C
+    H -->|"consulta"| D
     C -->|"armazena pedidos do modelo"| B
     A -->|"usa consulta de"| D
     D -->|"lê uma visão de"| C
@@ -26,7 +29,7 @@ flowchart TD
   end
   classDef card fill:#f1f3ff,stroke:#8b80ad,color:#222440
   classDef output fill:#e6f4ea,stroke:#82a993,color:#20362b
-  class A,B,C,D card
+  class A,B,C,D,H card
   class E output
   style MAPA fill:#e4e8fb,stroke:#9b8cba,color:#232642
 ```
@@ -35,6 +38,7 @@ flowchart TD
 
 - C# / .NET 8 e records imutáveis
 - xUnit para testes automatizados
+- ASP.NET Core 8 (framework compartilhado, sem pacote adicional) para HTTP local
 - GitHub Actions para build, testes e auditoria de pacotes NuGet
 
 ## Requisitos e execução
@@ -77,11 +81,64 @@ na saída. O valor é decimal, não indica pagamento, receita ou moeda. O comand
 `--help` mostra a sintaxe sem rodar a demonstração, e opções inválidas retornam
 2. Sem argumentos, o exemplo anterior é preservado.
 
+## API local opcional
+
+A API é uma primeira entrega do escopo REST, com transporte HTTP assíncrono
+do ASP.NET Core e operações de domínio síncronas e atômicas no repositório.
+Não é um serviço de processamento em segundo plano.
+
+Configure um token aleatório de 32–128 caracteres ASCII imprimíveis, mantendo-o
+fora do Git. Por exemplo, em Bash, digite um token próprio sem eco:
+
+```bash
+read -rs ORDER_SERVICE_TOKEN
+export ORDER_SERVICE_TOKEN
+dotnet run --project OrderService.csproj -- --serve 5080
+```
+
+A aplicação inicia vazia apenas em `http://127.0.0.1:5080`; não há token padrão.
+A porta opcional deve estar entre 1024 e 65535. Em outro terminal, configure o
+mesmo token e execute consultas com `Authorization: Bearer <token>`.
+Não coloque dados reais de clientes neste demonstrador.
+
+| Método e caminho | Entrada | Resposta |
+|---|---|---|
+| POST /orders | `{"orderId":"DEMO-1","customerName":"Exemplo","totalAmount":49.90}` | 201, recibo de criação atômico (PENDING) |
+| GET /orders | status opcional, page (0+), pageSize (1–100) | 200, snapshot e indicadores |
+| GET /orders/DEMO-1 | ID | 200, pedido e histórico coerentes |
+| PATCH /orders/DEMO-1/status | `{"nextStatus":"CONFIRMED","expectedStatus":"PENDING"}` | 200, recibo de transição |
+
+IDs HTTP aceitam letras/dígitos ASCII, hífen e sublinhado (1–80 caracteres);
+nomes têm até 200 caracteres. Corpo limitado a 16 KiB. Campos JSON não reconhecidos ou repetidos (inclusive variantes de caixa)
+são recusados. Envie JSON UTF-8 com Content-Type apropriado; tipo ou codificação
+incompatível retorna 415. Sem token válido: 401; entrada inválida: 400;
+pedido inexistente: 404; duplicidade ou transição concorrente: 409; overflow
+de relatório: 422. Requisições grandes retornam 413. Respostas não devem ser
+cacheadas. A API rejeita Host diferente de 127.0.0.1; nem configurações
+externas nem variáveis de ambiente podem adicionar listeners por padrão.
+Logs HTTP não contêm IDs, nomes ou credenciais porque estão desabilitados.
+
+Exemplo local (dados fictícios):
+
+```bash
+curl -H "Authorization: Bearer $ORDER_SERVICE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"orderId":"DEMO-1","customerName":"Exemplo","totalAmount":49.90}' \
+  http://127.0.0.1:5080/orders
+```
+
+Este token concede acesso a todos os pedidos da instância, sem identidade
+individual ou permissões por usuário. Não exponha a API por proxy, rede ou
+internet: TLS, identidade/autorização granular, persistência, limites de
+volume, logs seguros e observabilidade ainda são pendências. Reiniciar perde
+todos os dados. Não realiza pagamentos.
+
 ## Regras de negócio
 
 O `OrderRepository` oferece:
 
 - `AddOrder(Order)`: valida ID, cliente, total maior que zero e status conhecido; normaliza espaços e o status para maiúsculas; rejeita IDs duplicados.
+- `AddOrderWithHistory(Order)`: cria o pedido e captura o recibo de criação no mesmo lock; mudanças posteriores não alteram o recibo.
 - `GetOrderById(string)`: busca por ID; retorna `null` para ID ausente ou vazio.
 - `GetAllOrders()`: devolve um snapshot somente de leitura, independente das alterações posteriores.
 - `UpdateOrderStatus(string orderId, string nextStatus)`: altera o status atomicamente ou rejeita transições inválidas. Aceita diferenças de caixa e espaços nas extremidades; repetir o status atual é idempotente.
@@ -140,7 +197,7 @@ consulta), use `UpdateOrderStatusWithHistory(id, nextStatus, expectedStatus)`.
 A resposta não incorpora uma transição posterior feita por outro chamador.
 Veja os [critérios](docs/specs/recibo-de-transicao.md).
 
-**Não há** banco, autenticação, eventos de integração, auditoria persistente, transações distribuídas ou coordenação entre múltiplas instâncias. O mecanismo não é pronto para produção e o exemplo não realiza cobranças, remessas ou entregas reais.
+**Não há** banco, identidade individual, autenticação de produção, eventos de integração, auditoria persistente, transações distribuídas ou coordenação entre múltiplas instâncias. A API tem somente um token local de operador. O mecanismo não é pronto para produção e o exemplo não realiza cobranças, remessas ou entregas reais.
 
 ## Testes
 
@@ -156,7 +213,7 @@ O workflow `.github/workflows/ci.yml` executa build e testes em pull requests. T
 
 - Separar regras de negócio em uma camada de serviço e repositório persistente.
 - Persistir histórico de status e avaliar eventos de integração.
-- Expor uma API somente após autenticação, autorização, validação HTTP e testes de integração.
+- Evoluir a API local somente após identidade individual, autorização, TLS, limites de volume e testes de integração.
 - Adicionar observabilidade, operações idempotentes persistentes e tratamento de concorrência entre instâncias.
 
 Projeto de portfólio mantido na conta [juniordev830](https://github.com/juniordev830).
@@ -189,7 +246,7 @@ que correspondem aos filtros, não apenas dos itens da página. Uma página fora
 do alcance pode estar vazia e ainda assim ter um subtotal diferente de zero.
 `TotalAmount` continua sendo o valor geral, calculado na mesma fotografia.
 
-**Limitações:** os totais incluem todos os pedidos, inclusive cancelados, porque refletem o valor registrado nos dados do protótipo; **não representam faturamento recebido**. A aplicação continua sem banco, API, pagamentos ou integração de vendas reais.
+**Limitações:** os totais incluem todos os pedidos, inclusive cancelados, porque refletem o valor registrado nos dados do protótipo; **não representam faturamento recebido**. A aplicação continua sem banco, pagamentos ou integração de vendas reais; a API é apenas local.
 
 ## Indicadores financeiros por status de pedido
 

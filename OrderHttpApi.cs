@@ -1,0 +1,159 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Net.Http.Headers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace OrderService;
+
+/// <summary>Explicitly loopback-only, single-operator HTTP adapter for the in-memory domain.</summary>
+public static class OrderHttpApi
+{
+    public sealed record CreateOrderRequest(string? OrderId, string? CustomerName, decimal TotalAmount);
+    public sealed record StatusRequest(string? NextStatus, string? ExpectedStatus);
+
+    private static bool ValidToken(string? token) => token is { Length: >= 32 and <= 128 }
+        && token.All(c => c is >= '!' and <= '~');
+
+    private static bool ValidId(string? value) => value is { Length: >= 1 and <= 80 }
+        && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    private static readonly JsonSerializerOptions InputOptions = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+
+    // Flat request DTOs: reject ambiguous aliases before deserializing, while
+    // reading only through Kestrel's 16 KiB bounded request stream.
+    private static async Task<(T? Value, IResult? Failure)> ReadRequest<T>(HttpContext context) where T : class
+    {
+        if (!context.Request.HasJsonContentType()
+            || !MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var mediaType)
+            || (mediaType.Charset.HasValue && !mediaType.Charset.Equals("utf-8", StringComparison.OrdinalIgnoreCase)))
+            return (null, Error(415, "unsupported_media_type"));
+        if (context.Request.ContentLength > 16 * 1024)
+        {
+            context.Response.Headers.Connection = "close";
+            return (null, Error(413, "request_too_large"));
+        }
+        try
+        {
+            using var document = await JsonDocument.ParseAsync(context.Request.Body,
+                cancellationToken: context.RequestAborted);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return (null, Error(400, "invalid_request"));
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var property in document.RootElement.EnumerateObject())
+                if (!names.Add(property.Name))
+                    return (null, Error(400, "duplicate_field"));
+            var value = document.RootElement.Deserialize<T>(InputOptions);
+            return value is null ? (null, Error(400, "invalid_request")) : (value, null);
+        }
+        catch (JsonException) { return (null, Error(400, "invalid_request")); }
+    }
+
+    private static IResult Error(int status, string code) => Results.Json(new { error = code }, statusCode: status);
+
+    public static WebApplication Create(OrderRepository repository, string token, int port)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        if (!ValidToken(token)) throw new ArgumentException("Invalid local token.", nameof(token));
+        if (port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
+        byte[] expectedDigest = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            Args = Array.Empty<string>(),
+            EnvironmentName = Environments.Production
+        });
+        // Do not let environment/appsettings inject additional Kestrel endpoints.
+        builder.Configuration.Sources.Clear();
+        builder.Logging.ClearProviders(); // Avoid logging customer names, order IDs or authorization.
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.Listen(IPAddress.Loopback, port);
+            options.AddServerHeader = false;
+            options.Limits.MaxRequestBodySize = 16 * 1024;
+        });
+        builder.Services.ConfigureHttpJsonOptions(options =>
+            options.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow);
+        var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            // Reject browser DNS rebinding and any configured non-loopback listener.
+            if (context.Connection.LocalIpAddress is not { } local || !IPAddress.IsLoopback(local)
+                || context.Request.Host.Host != "127.0.0.1")
+            {
+                await Error(400, "invalid_host").ExecuteAsync(context);
+                return;
+            }
+            var values = context.Request.Headers.Authorization;
+            if (values.Count != 1 || values[0] is not { } auth || !auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                || !ValidToken(auth[7..]) || !CryptographicOperations.FixedTimeEquals(
+                    SHA256.HashData(Encoding.UTF8.GetBytes(auth[7..])), expectedDigest))
+            {
+                context.Response.Headers.WWWAuthenticate = "Bearer";
+                await Error(401, "unauthorized").ExecuteAsync(context);
+                return;
+            }
+            try { await next(context); }
+            catch (BadHttpRequestException error) when (!context.Response.HasStarted)
+            {
+                if (error.StatusCode == 413) context.Response.Headers.Connection = "close";
+                await Error(error.StatusCode, "invalid_request").ExecuteAsync(context);
+            }
+            catch (Exception) when (!context.Response.HasStarted)
+            { await Error(500, "internal_error").ExecuteAsync(context); }
+        });
+
+        app.MapPost("/orders", async (HttpContext context) =>
+        {
+            var input = await ReadRequest<CreateOrderRequest>(context);
+            if (input.Failure is not null) return input.Failure;
+            var request = input.Value!;
+            if (!ValidId(request.OrderId) || request.CustomerName is not { Length: >= 1 and <= 200 })
+                return Error(400, "invalid_order");
+            try
+            {
+                var receipt = repository.AddOrderWithHistory(new Order(request.OrderId!, request.CustomerName, request.TotalAmount, "PENDING"));
+                return Results.Created($"/orders/{receipt.Order.OrderId}", receipt);
+            }
+            catch (ArgumentException) { return Error(400, "invalid_order"); }
+            catch (InvalidOperationException) { return Error(409, "order_exists"); }
+        });
+        app.MapGet("/orders/{id}", (string id) =>
+        {
+            if (!ValidId(id)) return Error(400, "invalid_id");
+            var order = repository.GetOrderWithHistory(id);
+            return order is null ? Error(404, "order_not_found") : Results.Ok(order);
+        });
+        app.MapPatch("/orders/{id}/status", async (string id, HttpContext context) =>
+        {
+            var input = await ReadRequest<StatusRequest>(context);
+            if (input.Failure is not null) return input.Failure;
+            var request = input.Value!;
+            if (!ValidId(id) || request.NextStatus is not { Length: >= 1 and <= 32 }
+                || request.ExpectedStatus is not { Length: >= 1 and <= 32 })
+                return Error(400, "invalid_status");
+            try { return Results.Ok(repository.UpdateOrderStatusWithHistory(id, request.NextStatus, request.ExpectedStatus)); }
+            catch (ArgumentException) { return Error(400, "invalid_status"); }
+            catch (KeyNotFoundException) { return Error(404, "order_not_found"); }
+            catch (InvalidOperationException) { return Error(409, "status_conflict"); }
+        });
+        app.MapGet("/orders", (string? status, int? page, int? pageSize) =>
+        {
+            if (status is { Length: > 32 }) return Error(400, "invalid_filter");
+            try { return Results.Ok(OrderInsights.Query(repository, status, page ?? 0, pageSize ?? 20)); }
+            catch (ArgumentException) { return Error(400, "invalid_filter"); }
+            catch (OverflowException) { return Error(422, "amount_overflow"); }
+        });
+        return app;
+    }
+}

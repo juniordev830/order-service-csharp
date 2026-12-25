@@ -17,7 +17,7 @@ flowchart TD
     H("API HTTP autenticada local<br/>OrderHttpApi.cs")
     Q("Fila limitada e worker assíncrono<br/>OrderCommandProcessor.cs")
     B("Modelos e estados<br/>Order.cs")
-    C("Operações em memória<br/>OrderRepository.cs")
+    C("Catálogo em memória, até 10 mil pedidos<br/>OrderRepository.cs")
     D("Consulta e agrupamento<br/>OrderInsights.cs")
     E("Resumo financeiro<br/>OrderFinancials.cs")
     A -->|"cadastra e muda estado em"| C
@@ -111,6 +111,7 @@ dotnet run --project OrderService.csproj -- --serve 5080
 ```
 
 A aplicação inicia vazia apenas em `http://127.0.0.1:5080`; não há token padrão.
+O catálogo admite até 10.000 pedidos por instância, inclusive cancelados e entregues.
 A porta opcional deve estar entre 1024 e 65535. Em outro terminal, configure o
 mesmo token e execute consultas com `Authorization: Bearer <token>`.
 Não coloque dados reais de clientes neste demonstrador.
@@ -128,8 +129,13 @@ nomes têm até 200 caracteres. Corpo limitado a 16 KiB. Campos JSON não reconh
 são recusados. Envie JSON UTF-8 com Content-Type apropriado; tipo ou codificação
 incompatível retorna 415. Sem token válido: 401; entrada inválida: 400;
 pedido inexistente: 404; duplicidade ou transição concorrente: 409; overflow
-de relatório: 422. Requisições grandes retornam 413. Fila cheia/encerrada retorna 503. Respostas não devem ser
-cacheadas. A API rejeita Host diferente de 127.0.0.1; nem configurações
+de relatório: 422. Requisições grandes retornam 413. Fila cheia/encerrada retorna
+503. Catálogo cheio retorna 507
+`order_catalog_full` para novos IDs, sem remover nem modificar pedidos existentes;
+IDs duplicados continuam retornando 409. Leituras e transições válidas permanecem
+disponíveis. Não repita criação indiscriminadamente ao receber 507; o catálogo
+continua cheio até o encerramento da instância (todos os dados são voláteis).
+Respostas não devem ser cacheadas. A API rejeita Host diferente de 127.0.0.1; nem configurações
 externas nem variáveis de ambiente podem adicionar listeners por padrão.
 Logs HTTP não contêm IDs, nomes ou credenciais porque estão desabilitados.
 
@@ -144,8 +150,8 @@ curl -H "Authorization: Bearer $ORDER_SERVICE_TOKEN" \
 
 Este token concede acesso a todos os pedidos da instância, sem identidade
 individual ou permissões por usuário. Não exponha a API por proxy, rede ou
-internet: TLS, identidade/autorização granular, persistência, limites de
-volume, logs seguros e observabilidade ainda são pendências. Reiniciar perde
+internet: TLS, identidade/autorização granular, persistência, limites operacionais de
+requisições, logs seguros e observabilidade ainda são pendências. Reiniciar perde
 todos os dados. Não realiza pagamentos.
 
 ## Regras de negócio
@@ -193,6 +199,15 @@ Status desconhecidos e IDs vazios causam `ArgumentException`. IDs inexistentes e
 
 O repositório mantém uma lista em ordem de inclusão e um índice por ID, ambos protegidos pelo mesmo `lock` da instância. Leitura, criação e atualização usam o mesmo lock, evitando estados intermediários observáveis dentro da instância. Uma transição cria um novo record `Order`, preservando os snapshots anteriores.
 
+Desde o candidato 0.2.0, o catálogo tem capacidade padrão e máxima de 10.000 pedidos.
+Para testes ou instâncias menores, use `new OrderRepository(capacity: 100)`;
+capacidades fora de 1–10.000 são inválidas. A verificação de capacidade ocorre
+sob o mesmo lock da inclusão, após a validação e a checagem de ID duplicado.
+Uma criação além do limite lança `OrderCapacityExceededException` sem reservar
+ID, criar histórico ou substituir registro. Cada pedido tem no máximo quatro
+eventos de histórico pela máquina de estados. Esse limite de registros não
+constitui orçamento total de memória para um processo ou limite de taxa HTTP.
+
 `GetOrderHistory(id)` devolve uma cópia somente de leitura do cadastro inicial e
 das transições concluídas. Cada evento registra o ID do pedido, a sequência
 por pedido, o status anterior e o novo status, além do horário UTC. Se o
@@ -222,13 +237,14 @@ dotnet test tests/OrderService.Tests/OrderService.Tests.csproj --configuration R
 
 A suíte verifica inclusão, leitura, validação, IDs duplicados, normalização, concorrência de criação, transições permitidas e proibidas, estados terminais, idempotência, atomicidade de atualizações concorrentes e snapshots imutáveis.
 
-O workflow `.github/workflows/ci.yml` executa build e testes em pull requests. Também verifica vulnerabilidades de dependências NuGet.
+O workflow `.github/workflows/ci.yml` executa build e testes em pull requests. Também verifica vulnerabilidades das dependências NuGet da aplicação e da suíte
+de testes, incluindo dependências transitivas.
 
 ## Próximas etapas
 
 - Separar regras de negócio em uma camada de serviço e repositório persistente.
 - Persistir histórico de status e avaliar eventos de integração.
-- Evoluir a API local somente após identidade individual, autorização, TLS, limites de volume e testes de integração.
+- Evoluir a API local somente após identidade individual, autorização, TLS, limites de requisições e testes de integração.
 - Adicionar observabilidade, operações idempotentes persistentes e tratamento de concorrência entre instâncias.
 
 Projeto de portfólio mantido na conta [juniordev830](https://github.com/juniordev830).
@@ -279,7 +295,7 @@ Quais invariantes devem permanecer verdadeiras quando duas transições chegam a
 
 ## Candidato interno e privacidade
 
-O [guia do candidato 0.1.1](docs/CANDIDATO.md) documenta o ZIP reproduzível,
+O [guia do candidato 0.2.0](docs/CANDIDATO.md) documenta o ZIP reproduzível,
 validação do processo extraído e benchmark. `GET /summary/orders` retorna
 valores registrados agrupados, sem dados de identificação dos pedidos.
 Exige token e usa `Cache-Control: no-store`; não representa receita ou pagamento.

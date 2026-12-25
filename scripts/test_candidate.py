@@ -30,6 +30,7 @@ class CandidateTest(unittest.TestCase):
             with ZipFile(a) as archive:
                 self.assertIsNone(archive.testzip())
                 manifest = json.loads(archive.read("MANIFEST.json"))
+                self.assertEqual(manifest["version"], "0.2.0")
                 self.assertEqual(set(archive.namelist()), set(FILES) | {"MANIFEST.json"})
                 self.assertEqual(set(manifest["sha256"]), set(FILES))
                 for name, checksum in manifest["sha256"].items():
@@ -78,11 +79,11 @@ class CandidateTest(unittest.TestCase):
                         raise AssertionError("local process did not start")
                     self.assertEqual(status, 401)
                     self.assertEqual(request("/summary/orders")[1]["recordedTotal"], 0)
-                    for i in range(1000):
+                    for i in range(10_000):
                         status, _, _ = request("/orders", {"orderId": f"fixture-{i}", "customerName": "Synthetic private", "totalAmount": 2})
                         self.assertEqual(status, 201)
                         count = i + 1
-                        if count in (100, 500, 1000):
+                        if count in (100, 500, 1000, 10_000):
                             timings = []
                             for repetition in range(6):
                                 start = time.perf_counter()
@@ -97,6 +98,15 @@ class CandidateTest(unittest.TestCase):
                                 if repetition:
                                     timings.append(elapsed)
                             print(f"{count} pedidos: mediana {median(timings):.2f} ms HTTP loopback (5 amostras)")
+
+                    extra = {"orderId": "overflow", "customerName": "Synthetic private", "totalAmount": 2}
+                    status, body, headers = request("/orders", extra)
+                    self.assertEqual((status, body), (507, {"error": "order_catalog_full"}))
+                    self.assertEqual(headers["Cache-Control"], "no-store")
+                    self.assertEqual(request("/orders/overflow")[0], 404)
+                    extra["orderId"] = "fixture-0"
+                    self.assertEqual(request("/orders", extra)[0], 409)
+                    self.assertEqual(request("/summary/orders")[1]["orderCount"], 10_000)
                     status, _, _ = request("/orders/fixture-0/status", {"expectedStatus": "PENDING", "nextStatus": "CANCELLED"}, method="PATCH")
                     self.assertEqual(status, 200)
                     self.assertEqual(request("/summary/orders")[1]["cancelledAmount"], 2)

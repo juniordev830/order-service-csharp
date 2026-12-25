@@ -4,8 +4,14 @@ using System.Linq;
 
 namespace OrderService
 {
+    /// <summary>Creation was rejected because the bounded catalog is full.</summary>
+    public sealed class OrderCapacityExceededException : InvalidOperationException
+    {
+        public OrderCapacityExceededException() : base("The in-memory order catalog is full.") { }
+    }
+
     /// <summary>
-    /// Thread-safe, in-memory repository. Status transitions update immutable Order records.
+    /// Thread-safe, bounded in-memory repository. Status transitions update immutable Order records.
     /// No persistence or distributed coordination is provided.
     /// </summary>
     public class OrderRepository
@@ -16,16 +22,29 @@ namespace OrderService
         private readonly Dictionary<string, List<OrderStatusEvent>> _history = new(StringComparer.Ordinal);
         private readonly object _sync = new();
 
+        public const int DefaultCapacity = 10_000;
         private readonly TimeProvider _clock;
+        private readonly int _capacity;
 
-        public OrderRepository() : this(TimeProvider.System)
+        public OrderRepository() : this(TimeProvider.System, DefaultCapacity)
         {
         }
 
-        public OrderRepository(TimeProvider clock)
+        public OrderRepository(TimeProvider clock) : this(clock, DefaultCapacity)
+        {
+        }
+
+        public OrderRepository(int capacity) : this(TimeProvider.System, capacity)
+        {
+        }
+
+        public OrderRepository(TimeProvider clock, int capacity)
         {
             ArgumentNullException.ThrowIfNull(clock);
+            if (capacity is < 1 or > DefaultCapacity)
+                throw new ArgumentOutOfRangeException(nameof(capacity));
             _clock = clock;
+            _capacity = capacity;
         }
 
         // The graph deliberately excludes backward transitions and terminal-state changes.
@@ -83,6 +102,11 @@ namespace OrderService
             {
                 if (_positions.ContainsKey(normalizedOrder.OrderId))
                     throw new InvalidOperationException($"An order with ID '{normalizedOrder.OrderId}' already exists.");
+
+                // Keep duplicate detection and admission atomic. A full catalog
+                // must not modify any index, order or history, nor evict records.
+                if (_orders.Count >= _capacity)
+                    throw new OrderCapacityExceededException();
 
                 var occurredAtUtc = _clock.GetUtcNow().ToUniversalTime();
                 _positions.Add(normalizedOrder.OrderId, _orders.Count);

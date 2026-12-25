@@ -20,6 +20,10 @@ Verificar transições inválidas, idempotência de mudanças de estado, overflo
 
 ## Limites e próxima entrega
 
+O catálogo limita a capacidade a 10.000 pedidos, configurável para menos pela
+API de objetos. Teste inclusão concorrente de IDs diferentes, rejeição sem
+histórico, duplicidade 409 em catálogo cheio, 507 para novo ID e leitura e
+transição após saturação. O processo extraído valida o limite padrão.
 Dados em memória desaparecem ao finalizar. Próxima etapa: contratos da camada de persistência e testes de recuperação de falhas antes de ampliar a API para além da demonstração local.
 
 ### Checklist para PR

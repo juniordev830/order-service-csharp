@@ -5,18 +5,83 @@ import os
 from pathlib import Path
 import secrets
 import socket
+import stat
 from statistics import median
 import subprocess
 from tempfile import TemporaryDirectory
 import time
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
+import package_candidate
 from package_candidate import FILES, build
 
 
 class CandidateTest(unittest.TestCase):
+    def test_rejects_linked_source_without_creating_archive(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            original = root / "private-fixture"
+            original.write_bytes(b"fictitious private data")
+            os.link(original, root / "README.md")
+            with patch.object(package_candidate, "ROOT", root), patch.object(package_candidate, "FILES", ("README.md",)):
+                with self.assertRaises(ValueError):
+                    build(root / "candidate.zip")
+            self.assertFalse((root / "candidate.zip").exists())
+            self.assertEqual(original.read_bytes(), b"fictitious private data")
+
+    def test_rejects_changed_source_identity(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "README.md"
+            source.write_bytes(b"original")
+            replacement = root / "new"
+            replacement.write_bytes(b"replacement")
+            real_open = os.open
+            def replace_before_open(name, flags, *args, **kwargs):
+                if Path(name) == source:
+                    replacement.replace(source)
+                return real_open(name, flags, *args, **kwargs)
+            with patch.object(package_candidate, "ROOT", root), patch.object(package_candidate, "FILES", ("README.md",)):
+                with patch.object(os, "open", side_effect=replace_before_open):
+                    with self.assertRaises(ValueError):
+                        build(root / "candidate.zip")
+            self.assertFalse((root / "candidate.zip").exists())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permission bits")
+    def test_private_archive_even_with_permissive_umask(self):
+        with TemporaryDirectory() as folder:
+            output = Path(folder) / "candidate.zip"
+            previous = os.umask(0)
+            try:
+                build(output)
+            finally:
+                os.umask(previous)
+            self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o600)
+
+    def test_failed_write_removes_incomplete_candidate(self):
+        with TemporaryDirectory() as folder:
+            output = Path(folder) / "candidate.zip"
+            with patch.object(ZipFile, "writestr", side_effect=OSError("synthetic failure")):
+                with self.assertRaises(OSError):
+                    build(output)
+            self.assertFalse(output.exists())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permits replacing open files")
+    def test_failed_write_preserves_replacement(self):
+        with TemporaryDirectory() as folder:
+            output = Path(folder) / "candidate.zip"
+            def replace_then_fail(*args, **kwargs):
+                output.unlink()
+                output.write_bytes(b"new fixture")
+                raise OSError("synthetic failure")
+            with patch.object(ZipFile, "writestr", side_effect=replace_then_fail):
+                with self.assertRaises(OSError):
+                    build(output)
+            self.assertEqual(output.read_bytes(), b"new fixture")
+
     def test_candidate(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

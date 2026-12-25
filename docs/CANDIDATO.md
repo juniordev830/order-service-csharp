@@ -12,6 +12,14 @@ python3 scripts/package_candidate.py order-candidato-0.2.0.zip
 python3 scripts/test_candidate.py
 ```
 
+Escolha um destino novo em uma pasta confiável. As fontes devem ser arquivos
+regulares sem links simbólicos ou múltiplos hard links; o empacotador confere
+a identidade do descritor ao abrir. O ZIP nasce com permissão máxima 0600
+em POSIX e o checksum é calculado a partir do descritor escrito. Em caso
+de falha, o candidato incompleto é removido sem remover destinos preexistentes
+ou substituídos. Isso não protege uma árvore sob alterações concorrentes
+adversárias; em Windows, controle também as permissões da pasta.
+
 O verificador cria dois ZIPs idênticos, confere manifesto SHA-256, restaura
 com fontes NuGet vazias, compila o código extraído e executa a CLI real.
 Também inicia a API em loopback com token descartável fictício e verifica

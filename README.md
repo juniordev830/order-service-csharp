@@ -296,7 +296,9 @@ Quais invariantes devem permanecer verdadeiras quando duas transições chegam a
 ## Candidato interno e privacidade
 
 O [guia do candidato 0.2.0](docs/CANDIDATO.md) documenta o ZIP reproduzível,
-validação do processo extraído e benchmark. `GET /summary/orders` retorna
+validação do processo extraído e benchmark. O empacotador rejeita aliases
+de fontes, cria o ZIP com acesso restrito em POSIX e remove candidatos
+incompletos após falhas de gravação. `GET /summary/orders` retorna
 valores registrados agrupados, sem dados de identificação dos pedidos.
 Exige token e usa `Cache-Control: no-store`; não representa receita ou pagamento.
 A licença autoral continua pendente.

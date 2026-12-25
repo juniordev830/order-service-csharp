@@ -154,4 +154,56 @@ public sealed class OrderHttpApiTests
     [InlineData("short")]
     public void ConfigurationRejectsInvalidTokens(string token) =>
         Assert.Throws<ArgumentException>(() => OrderHttpApi.Create(new OrderRepository(), token, 0));
+
+    [Fact]
+    public async Task FullCatalogReturnsDistinctErrorAndPreservesAcceptedOrders()
+    {
+        var repository = new OrderRepository(capacity: 4);
+        await using var app = OrderHttpApi.Create(repository, Token, 0);
+        await app.StartAsync();
+        try
+        {
+            var address = Assert.Single(app.Services.GetRequiredService<IServer>()
+                .Features.Get<IServerAddressesFeature>()!.Addresses);
+            using var client = new HttpClient { BaseAddress = new Uri(address) };
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+            var responses = await Task.WhenAll(Enumerable.Range(0, 12).Select(i =>
+                client.PostAsJsonAsync("/orders", new { orderId = $"FIXTURE-{i}", customerName = "Synthetic", totalAmount = 2m })));
+            try
+            {
+                Assert.Equal(4, responses.Count(response => response.StatusCode == HttpStatusCode.Created));
+                var rejected = responses.Where(response => response.StatusCode == HttpStatusCode.InsufficientStorage).ToArray();
+                Assert.Equal(8, rejected.Length);
+                foreach (var response in rejected)
+                {
+                    Assert.True(response.Headers.CacheControl?.NoStore);
+                    using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                    Assert.Equal("order_catalog_full", body.RootElement.GetProperty("error").GetString());
+                }
+                var snapshot = repository.GetAllOrders();
+                Assert.Equal(4, snapshot.Count);
+                Assert.All(snapshot, order => Assert.Single(repository.GetOrderHistory(order.OrderId)));
+                for (var i = 0; i < responses.Length; i++)
+                    if (responses[i].StatusCode == HttpStatusCode.InsufficientStorage)
+                        Assert.Null(repository.GetOrderById($"FIXTURE-{i}"));
+
+                var existing = snapshot[0].OrderId;
+                using var duplicate = await client.PostAsJsonAsync("/orders", new
+                { orderId = existing, customerName = "Synthetic", totalAmount = 2m });
+                Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+                using var transition = await client.PatchAsJsonAsync($"/orders/{existing}/status",
+                    new { expectedStatus = "PENDING", nextStatus = "CONFIRMED" });
+                Assert.Equal(HttpStatusCode.OK, transition.StatusCode);
+                using var read = await client.GetAsync($"/orders/{existing}");
+                Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+                using var summary = await client.GetAsync("/summary/orders");
+                using var summaryBody = JsonDocument.Parse(await summary.Content.ReadAsStringAsync());
+                Assert.Equal(4, summaryBody.RootElement.GetProperty("orderCount").GetInt32());
+                Assert.Equal(8m, summaryBody.RootElement.GetProperty("recordedTotal").GetDecimal());
+            }
+            finally { foreach (var response in responses) response.Dispose(); }
+        }
+        finally { await app.StopAsync(); }
+    }
+
 }

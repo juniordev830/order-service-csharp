@@ -24,7 +24,7 @@ def build(destination):
             raise ValueError("candidate requires regular source files")
         entries[name] = source.read_bytes()
     entries["MANIFEST.json"] = (json.dumps({
-        "version": "0.1.1", "status": "internal-educational-source-candidate",
+        "version": "0.2.0", "status": "internal-educational-source-candidate",
         "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in entries.items()},
     }, sort_keys=True, indent=2) + "\n").encode()
     with ZipFile(destination, "x") as archive:

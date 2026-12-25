@@ -19,11 +19,12 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: "8.0.x"
-      - run: dotnet restore
+      - run: dotnet restore tests/OrderService.Tests/OrderService.Tests.csproj
       - name: Audit vulnerable NuGet packages
         shell: bash
         run: |
           dotnet list package --vulnerable --include-transitive | tee "$RUNNER_TEMP/nuget-vulnerabilities.txt"
+          dotnet list tests/OrderService.Tests/OrderService.Tests.csproj package --vulnerable --include-transitive | tee -a "$RUNNER_TEMP/nuget-vulnerabilities.txt"
           if grep -q "has the following vulnerable packages" "$RUNNER_TEMP/nuget-vulnerabilities.txt"; then
             echo "::error::NuGet vulnerability report contains vulnerable packages."
             exit 1

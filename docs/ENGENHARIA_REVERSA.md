@@ -2,7 +2,8 @@
 
 ## Objetivo e fluxo
 
-Pedidos em memória com transições de estado concorrentes. OrderRepository concentra operações no estado dos pedidos. OrderFinancials e OrderInsights produzem visões derivadas para relatórios e consultas. A API HTTP opcional em loopback delega ao mesmo domínio com autenticação por token local; sem persistência ou exposição pública.
+Pedidos em memória com transições de estado concorrentes. OrderRepository concentra operações no estado dos pedidos, incluindo admissão
+atômica no catálogo limitado a 10.000 registros por instância. OrderFinancials e OrderInsights produzem visões derivadas para relatórios e consultas. A API HTTP opcional em loopback delega ao mesmo domínio com autenticação por token local; sem persistência ou exposição pública.
 
 **Tecnologias identificadas** · C#, .NET 8.
 

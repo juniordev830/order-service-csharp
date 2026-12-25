@@ -130,6 +130,7 @@ public static class OrderHttpApi
                 return Results.Created($"/orders/{receipt.Order.OrderId}", receipt);
             }
             catch (OrderQueueUnavailableException) { return Error(503, "command_queue_unavailable"); }
+            catch (OrderCapacityExceededException) { return Error(507, "order_catalog_full"); }
             catch (ArgumentException) { return Error(400, "invalid_order"); }
             catch (InvalidOperationException) { return Error(409, "order_exists"); }
         });

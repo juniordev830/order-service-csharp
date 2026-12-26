@@ -16,7 +16,7 @@ Registrar o resultado dos testes no PR e conferir se a execução do GitHub Acti
 
 ## Revisão de casos críticos
 
-Verificar transições inválidas, idempotência de mudanças de estado, overflow monetário, isolamento de snapshots e concorrência em inclusão/atualização. Os testes HTTP usam Kestrel real em porta efêmera de loopback, token fictício, requisições concorrentes, dados inválidos, limite de corpo e negação de acesso. Não há acesso à internet.
+Verificar texto bruto inválido (controles nas bordas, separadores de linha/parágrafo e UTF-16 isolado), preservação do catálogo e histórico em recusas, acentos/emojis válidos, transições inválidas, idempotência de mudanças de estado, overflow monetário, isolamento de snapshots e concorrência em inclusão/atualização. Os testes HTTP usam Kestrel real em porta efêmera de loopback, token fictício, requisições concorrentes, dados inválidos, limite de corpo e negação de acesso. Não há acesso à internet.
 
 ## Limites e próxima entrega
 

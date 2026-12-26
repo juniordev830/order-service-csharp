@@ -88,6 +88,35 @@ public sealed class OrderRepositoryTests
     }
 
     [Fact]
+    public void RawInvalidTextCannotCreateOrTransitionOrders()
+    {
+        var repository = new OrderRepository();
+        repository.AddOrder(new Order("FIXTURE", "Pessoa fictícia 🚲", 10m, "PENDING"));
+        var before = repository.GetAllOrders();
+        var history = repository.GetOrderHistory("FIXTURE");
+
+        foreach (var invalid in new[] { "\tTexto", "Texto\n", "\u0085Texto", "Texto\u2029",
+                     "Texto\uD800", "\uDC00Texto" })
+        {
+            Assert.Throws<ArgumentException>(() =>
+                repository.AddOrder(new Order(invalid, "Synthetic", 10m, "PENDING")));
+            Assert.Throws<ArgumentException>(() =>
+                repository.AddOrder(new Order("NEW", invalid, 10m, "PENDING")));
+        }
+        Assert.Throws<ArgumentException>(() =>
+            repository.AddOrder(new Order("NEW", "Synthetic", 10m, "PENDING\n")));
+        Assert.Throws<ArgumentException>(() => repository.UpdateOrderStatus("\tFIXTURE", "CONFIRMED"));
+        Assert.Throws<ArgumentException>(() => repository.UpdateOrderStatus("FIXTURE", "CONFIRMED\n"));
+        Assert.Throws<ArgumentException>(() => repository.UpdateOrderStatus("FIXTURE", "CONFIRMED", "\tPENDING"));
+        Assert.Equal(before, repository.GetAllOrders());
+        Assert.Equal(history, repository.GetOrderHistory("FIXTURE"));
+        Assert.Null(repository.GetOrderById("NEW"));
+        var receipt = repository.AddOrderWithHistory(new Order("  NOVO🚲  ", "  Pessoa fictícia ☀️  ", 2m, " pending "));
+        Assert.Equal("NOVO🚲", receipt.Order.OrderId);
+        Assert.Equal("Pessoa fictícia ☀️", receipt.Order.CustomerName);
+    }
+
+    [Fact]
     public void AddOrderPreservesOrdinaryTextAfterTrimming()
     {
         var repository = new OrderRepository();

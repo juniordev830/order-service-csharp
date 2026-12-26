@@ -17,7 +17,7 @@ flowchart TD
     H("API HTTP autenticada local<br/>OrderHttpApi.cs")
     Q("Fila limitada e worker assíncrono<br/>OrderCommandProcessor.cs")
     B("Modelos e estados<br/>Order.cs")
-    C("Catálogo em memória, até 10 mil pedidos<br/>OrderRepository.cs")
+    C("Catálogo em memória, texto validado, até 10 mil pedidos<br/>OrderRepository.cs")
     D("Consulta e agrupamento<br/>OrderInsights.cs")
     E("Resumo financeiro<br/>OrderFinancials.cs")
     A -->|"cadastra e muda estado em"| C
@@ -165,9 +165,12 @@ O `OrderRepository` oferece:
 - `UpdateOrderStatus(string orderId, string nextStatus)`: altera o status atomicamente ou rejeita transições inválidas. Aceita diferenças de caixa e espaços nas extremidades; repetir o status atual é idempotente.
 - `UpdateOrderStatus(orderId, nextStatus, expectedStatus)`: use o estado que foi lido antes da operação. Se ele já mudou, recebe `InvalidOperationException` sem alterar o pedido. A comparação e a mudança ocorrem juntas na mesma instância em memória.
 
-O cadastro remove espaços nas extremidades do ID e do nome. Se ainda restarem
-caracteres de controle ou separadores de linha, rejeita a inclusão sem criar
-histórico. Acentos e espaços comuns internos continuam aceitos. Veja a
+O cadastro valida o texto bruto antes de remover espaços nas extremidades.
+Controles, separadores Unicode de linha/parágrafo e unidades UTF-16 substitutas
+isoladas no ID, nome ou status são recusados sem criar pedido ou histórico.
+A mesma validação protege o ID e os status fornecidos em uma transição.
+Acentos, emojis válidos e espaços comuns continuam aceitos; as consultas mantêm
+a normalização existente. Veja a
 [especificação](docs/specs/campos-textuais-pedido.md).
 
 ### Máquina de estados do pedido

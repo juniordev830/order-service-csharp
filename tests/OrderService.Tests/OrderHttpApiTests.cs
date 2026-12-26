@@ -136,6 +136,40 @@ public sealed class OrderHttpApiTests
     }
 
     [Fact]
+    public async Task LocalApiTextBoundariesMatchRepositoryMutationLimits()
+    {
+        var repository = new OrderRepository(capacity: 1);
+        await using var app = OrderHttpApi.Create(repository, Token, 0);
+        await app.StartAsync();
+        try
+        {
+            var address = Assert.Single(app.Services.GetRequiredService<IServer>()
+                .Features.Get<IServerAddressesFeature>()!.Addresses);
+            using var client = new HttpClient { BaseAddress = new Uri(address) };
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+            var id = new string('x', 80);
+            var customer = new string('é', 198) + "🚲";
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/orders", new
+                { orderId = id + "x", customerName = customer, totalAmount = 2m })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/orders", new
+                { orderId = id, customerName = customer + "x", totalAmount = 2m })).StatusCode);
+            Assert.Empty(repository.GetAllOrders());
+            var created = await client.PostAsJsonAsync("/orders", new
+                { orderId = id, customerName = customer, totalAmount = 2m });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            Assert.Equal(customer, repository.GetOrderById(id)!.CustomerName);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync($"/orders/{id}/status", new
+                { expectedStatus = "PENDING", nextStatus = new string(' ', 24) + "CONFIRMED" })).StatusCode);
+            Assert.Single(repository.GetOrderHistory(id));
+            Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync($"/orders/{id}/status", new
+                { expectedStatus = new string(' ', 25) + "PENDING", nextStatus = new string(' ', 23) + "CONFIRMED" })).StatusCode);
+            Assert.Equal(2, repository.GetOrderHistory(id).Count);
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/orders/{id}")).StatusCode);
+        }
+        finally { await app.StopAsync(); }
+    }
+
+    [Fact]
     public void CreationReceiptRemainsAtCreationEvenWhenTheOrderTransitions()
     {
         var repository = new OrderRepository();

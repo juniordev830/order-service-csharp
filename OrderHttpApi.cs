@@ -22,7 +22,7 @@ public static class OrderHttpApi
     private static bool ValidToken(string? token) => token is { Length: >= 32 and <= 128 }
         && token.All(c => c is >= '!' and <= '~');
 
-    private static bool ValidId(string? value) => value is { Length: >= 1 and <= 80 }
+    private static bool ValidId(string? value) => value is { Length: >= 1 and <= OrderRepository.MaxOrderIdLength }
         && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     private static readonly JsonSerializerOptions InputOptions = new(JsonSerializerDefaults.Web)
@@ -122,7 +122,7 @@ public static class OrderHttpApi
             var input = await ReadRequest<CreateOrderRequest>(context);
             if (input.Failure is not null) return input.Failure;
             var request = input.Value!;
-            if (!ValidId(request.OrderId) || request.CustomerName is not { Length: >= 1 and <= 200 })
+            if (!ValidId(request.OrderId) || request.CustomerName is not { Length: >= 1 and <= OrderRepository.MaxCustomerNameLength })
                 return Error(400, "invalid_order");
             try
             {
@@ -145,8 +145,8 @@ public static class OrderHttpApi
             var input = await ReadRequest<StatusRequest>(context);
             if (input.Failure is not null) return input.Failure;
             var request = input.Value!;
-            if (!ValidId(id) || request.NextStatus is not { Length: >= 1 and <= 32 }
-                || request.ExpectedStatus is not { Length: >= 1 and <= 32 })
+            if (!ValidId(id) || request.NextStatus is not { Length: >= 1 and <= OrderRepository.MaxStatusLength }
+                || request.ExpectedStatus is not { Length: >= 1 and <= OrderRepository.MaxStatusLength })
                 return Error(400, "invalid_status");
             try { return Results.Ok(await commands.TransitionAsync(id, request.NextStatus, request.ExpectedStatus, context.RequestAborted)); }
             catch (OrderQueueUnavailableException) { return Error(503, "command_queue_unavailable"); }
@@ -162,7 +162,7 @@ public static class OrderHttpApi
         });
         app.MapGet("/orders", (string? status, int? page, int? pageSize) =>
         {
-            if (status is { Length: > 32 }) return Error(400, "invalid_filter");
+            if (status is { Length: > OrderRepository.MaxStatusLength }) return Error(400, "invalid_filter");
             try { return Results.Ok(OrderInsights.Query(repository, status, page ?? 0, pageSize ?? 20)); }
             catch (ArgumentException) { return Error(400, "invalid_filter"); }
             catch (OverflowException) { return Error(422, "amount_overflow"); }

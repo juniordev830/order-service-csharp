@@ -125,7 +125,7 @@ Não coloque dados reais de clientes neste demonstrador.
 | PATCH /orders/DEMO-1/status | `{"nextStatus":"CONFIRMED","expectedStatus":"PENDING"}` | 200, recibo de transição |
 
 IDs HTTP aceitam letras/dígitos ASCII, hífen e sublinhado (1–80 caracteres);
-nomes têm até 200 caracteres. Corpo limitado a 16 KiB. Campos JSON não reconhecidos ou repetidos (inclusive variantes de caixa)
+nomes têm até 200 unidades UTF-16 e status têm até 32. Corpo limitado a 16 KiB. Campos JSON não reconhecidos ou repetidos (inclusive variantes de caixa)
 são recusados. Envie JSON UTF-8 com Content-Type apropriado; tipo ou codificação
 incompatível retorna 415. Sem token válido: 401; entrada inválida: 400;
 pedido inexistente: 404; duplicidade ou transição concorrente: 409; overflow
@@ -169,6 +169,12 @@ O cadastro valida o texto bruto antes de remover espaços nas extremidades.
 Controles, separadores Unicode de linha/parágrafo e unidades UTF-16 substitutas
 isoladas no ID, nome ou status são recusados sem criar pedido ou histórico.
 A mesma validação protege o ID e os status fornecidos em uma transição.
+As mutações da biblioteca também limitam o texto bruto a 80 unidades UTF-16
+para ID, 200 para nome e 32 para status (incluindo espaços nas extremidades,
+antes da normalização). Um emoji representado por par substituto ocupa duas
+unidades. Entradas acima desses limites são rejeitadas sem consumir capacidade
+ou modificar histórico. A regra de caracteres ASCII para IDs é adicional e
+específica da rota HTTP; a biblioteca ainda aceita IDs Unicode.
 Acentos, emojis válidos e espaços comuns continuam aceitos; as consultas mantêm
 a normalização existente. Veja a
 [especificação](docs/specs/campos-textuais-pedido.md).

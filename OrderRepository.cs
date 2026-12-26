@@ -23,6 +23,9 @@ namespace OrderService
         private readonly object _sync = new();
 
         public const int DefaultCapacity = 10_000;
+        internal const int MaxOrderIdLength = 80;
+        internal const int MaxCustomerNameLength = 200;
+        internal const int MaxStatusLength = 32;
         private readonly TimeProvider _clock;
         private readonly int _capacity;
 
@@ -60,10 +63,7 @@ namespace OrderService
 
         private static string NormalizeStatus(string status)
         {
-            if (string.IsNullOrWhiteSpace(status))
-                throw new ArgumentException("Order status cannot be empty", nameof(status));
-
-            ValidateText(status, nameof(status));
+            ValidateText(status, MaxStatusLength, nameof(status));
             var normalized = status.Trim().ToUpperInvariant();
             if (!AllowedTransitions.ContainsKey(normalized))
                 throw new ArgumentException("Unsupported order status", nameof(status));
@@ -73,8 +73,12 @@ namespace OrderService
 
         // Inspect the original text before trimming. UTF-16 surrogate pairs
         // are valid (e.g. emoji); a lone code unit would not round-trip in JSON.
-        private static void ValidateText(string value, string field)
+        private static void ValidateText(string value, int maxLength, string field)
         {
+            // Bound the raw input before whitespace/Unicode scans or normalization.
+            if (value is null || value.Length > maxLength || string.IsNullOrWhiteSpace(value))
+                throw new ArgumentException($"Text must be nonblank and at most {maxLength} UTF-16 code units.", field);
+
             for (var index = 0; index < value.Length; index++)
             {
                 var character = value[index];
@@ -94,15 +98,10 @@ namespace OrderService
         {
             if (order is null)
                 throw new ArgumentNullException(nameof(order));
-            if (string.IsNullOrWhiteSpace(order.OrderId))
-                throw new ArgumentException("Order ID cannot be empty", nameof(order));
-            if (string.IsNullOrWhiteSpace(order.CustomerName))
-                throw new ArgumentException("Customer name cannot be empty", nameof(order));
+            ValidateText(order.OrderId, MaxOrderIdLength, nameof(order));
+            ValidateText(order.CustomerName, MaxCustomerNameLength, nameof(order));
             if (order.TotalAmount <= 0)
                 throw new ArgumentOutOfRangeException(nameof(order), "Order total must be greater than zero.");
-
-            ValidateText(order.OrderId, nameof(order));
-            ValidateText(order.CustomerName, nameof(order));
             var normalizedId = order.OrderId.Trim();
             var normalizedCustomer = order.CustomerName.Trim();
 
@@ -170,10 +169,7 @@ namespace OrderService
 
         private Order UpdateStatus(string orderId, string nextStatus, string? expectedStatus)
         {
-            if (string.IsNullOrWhiteSpace(orderId))
-                throw new ArgumentException("Order ID cannot be empty", nameof(orderId));
-
-            ValidateText(orderId, nameof(orderId));
+            ValidateText(orderId, MaxOrderIdLength, nameof(orderId));
             var normalizedId = orderId.Trim();
             var normalizedNextStatus = NormalizeStatus(nextStatus);
 

@@ -116,6 +116,58 @@ public sealed class OrderRepositoryTests
         Assert.Equal("Pessoa fictícia ☀️", receipt.Order.CustomerName);
     }
 
+    [Theory]
+    [InlineData("id")]
+    [InlineData("customer")]
+    [InlineData("status")]
+    public void RejectsOversizeRawTextWithoutConsumingCapacity(string field)
+    {
+        var repository = new OrderRepository(capacity: 1);
+        // Include a padding-only overflow: normalizing first must not bypass the limit.
+        var order = new Order(
+            field == "id" ? new string(' ', 80) + "A" : "A",
+            field == "customer" ? new string('x', 201) : "Synthetic",
+            2m,
+            field == "status" ? new string(' ', 26) + "PENDING" : "PENDING");
+
+        Assert.Throws<ArgumentException>(() => repository.AddOrderWithHistory(order));
+        Assert.Empty(repository.GetAllOrders());
+        Assert.Null(repository.GetOrderById("A"));
+        Assert.Throws<KeyNotFoundException>(() => repository.GetOrderHistory("A"));
+        Assert.Single(repository.AddOrderWithHistory(new Order("A", "Synthetic", 2m, "PENDING")).History);
+    }
+
+    [Fact]
+    public void ExactTextBoundsAcceptUnicodeAndPreserveHistory()
+    {
+        var repository = new OrderRepository();
+        var id = new string('x', 78) + "🚲";
+        var customer = new string('é', 198) + "🚲";
+        var receipt = repository.AddOrderWithHistory(new Order(id, customer, 2m, new string(' ', 25) + "PENDING"));
+        Assert.Equal(id, receipt.Order.OrderId);
+        Assert.Equal(customer, receipt.Order.CustomerName);
+        var updated = repository.UpdateOrderStatusWithHistory(id, new string(' ', 23) + "CONFIRMED", "PENDING");
+        Assert.Equal("CONFIRMED", updated.Order.Status);
+        Assert.Equal(2, updated.History.Count);
+        Assert.Single(receipt.History);
+    }
+
+    [Theory]
+    [InlineData("id")]
+    [InlineData("next")]
+    [InlineData("expected")]
+    public void OversizeTransitionTextCannotModifyExistingOrder(string field)
+    {
+        var repository = new OrderRepository();
+        var receipt = repository.AddOrderWithHistory(new Order("A", "Synthetic", 2m, "PENDING"));
+        Assert.Throws<ArgumentException>(() => repository.UpdateOrderStatusWithHistory(
+            field == "id" ? new string(' ', 80) + "A" : "A",
+            field == "next" ? new string(' ', 24) + "CONFIRMED" : "CONFIRMED",
+            field == "expected" ? new string(' ', 26) + "PENDING" : "PENDING"));
+        Assert.Equal(receipt.Order, repository.GetOrderById("A"));
+        Assert.Equal(receipt.History, repository.GetOrderHistory("A"));
+    }
+
     [Fact]
     public void AddOrderPreservesOrdinaryTextAfterTrimming()
     {

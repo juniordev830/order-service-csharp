@@ -144,6 +144,10 @@ class CandidateTest(unittest.TestCase):
                         raise AssertionError("local process did not start")
                     self.assertEqual(status, 401)
                     self.assertEqual(request("/summary/orders")[1]["recordedTotal"], 0)
+                    # Reject malformed text before trimming or making any mutation.
+                    bad = {"orderId": "invalid-text", "customerName": "Synthetic\n", "totalAmount": 2}
+                    self.assertEqual(request("/orders", bad)[0], 400)
+                    self.assertEqual(request("/orders/invalid-text")[0], 404)
                     for i in range(10_000):
                         status, _, _ = request("/orders", {"orderId": f"fixture-{i}", "customerName": "Synthetic private", "totalAmount": 2})
                         self.assertEqual(status, 201)
@@ -172,6 +176,9 @@ class CandidateTest(unittest.TestCase):
                     extra["orderId"] = "fixture-0"
                     self.assertEqual(request("/orders", extra)[0], 409)
                     self.assertEqual(request("/summary/orders")[1]["orderCount"], 10_000)
+                    self.assertEqual(request("/orders/fixture-0/status",
+                        {"expectedStatus": "PENDING", "nextStatus": "CANCELLED\n"}, method="PATCH")[0], 400)
+                    self.assertEqual(request("/summary/orders")[1]["cancelledAmount"], 0)
                     status, _, _ = request("/orders/fixture-0/status", {"expectedStatus": "PENDING", "nextStatus": "CANCELLED"}, method="PATCH")
                     self.assertEqual(status, 200)
                     self.assertEqual(request("/summary/orders")[1]["cancelledAmount"], 2)

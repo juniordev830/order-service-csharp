@@ -52,6 +52,8 @@ public sealed class OrderHttpApiTests
                 using var body = new StringContent(badJson, System.Text.Encoding.UTF8, "application/json");
                 Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/orders", body)).StatusCode);
             }
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await client.PostAsJsonAsync("/orders", new { orderId = "BAD-TEXT", customerName = "Demo\n", totalAmount = 1 })).StatusCode);
             Assert.Empty(repository.GetAllOrders());
             using (var textBody = new StringContent("{}", System.Text.Encoding.UTF8, "text/plain"))
                 Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await client.PostAsync("/orders", textBody)).StatusCode);
@@ -73,6 +75,8 @@ public sealed class OrderHttpApiTests
                 Assert.Equal(HttpStatusCode.BadRequest,
                     (await client.PatchAsync("/orders/TEST-1/status", duplicateStatus)).StatusCode);
             }
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync("/orders/TEST-1/status",
+                new { nextStatus = "CONFIRMED\n", expectedStatus = "PENDING" })).StatusCode);
             Assert.Single(repository.GetOrderHistory("TEST-1"));
             var attempts = await Task.WhenAll(
                 client.PatchAsJsonAsync("/orders/TEST-1/status", new { nextStatus = "CONFIRMED", expectedStatus = "PENDING" }),

@@ -63,6 +63,7 @@ namespace OrderService
             if (string.IsNullOrWhiteSpace(status))
                 throw new ArgumentException("Order status cannot be empty", nameof(status));
 
+            ValidateText(status, nameof(status));
             var normalized = status.Trim().ToUpperInvariant();
             if (!AllowedTransitions.ContainsKey(normalized))
                 throw new ArgumentException("Unsupported order status", nameof(status));
@@ -70,8 +71,24 @@ namespace OrderService
             return normalized;
         }
 
-        private static bool HasControlOrLineSeparator(string value) =>
-            value.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029');
+        // Inspect the original text before trimming. UTF-16 surrogate pairs
+        // are valid (e.g. emoji); a lone code unit would not round-trip in JSON.
+        private static void ValidateText(string value, string field)
+        {
+            for (var index = 0; index < value.Length; index++)
+            {
+                var character = value[index];
+                if (char.IsHighSurrogate(character) && index + 1 < value.Length
+                    && char.IsLowSurrogate(value[index + 1]))
+                {
+                    index++;
+                    continue;
+                }
+                if (char.IsControl(character) || char.IsSurrogate(character)
+                    || character is '\u2028' or '\u2029')
+                    throw new ArgumentException("Text contains invalid control characters or UTF-16.", field);
+            }
+        }
 
         public void AddOrder(Order order)
         {
@@ -84,12 +101,10 @@ namespace OrderService
             if (order.TotalAmount <= 0)
                 throw new ArgumentOutOfRangeException(nameof(order), "Order total must be greater than zero.");
 
+            ValidateText(order.OrderId, nameof(order));
+            ValidateText(order.CustomerName, nameof(order));
             var normalizedId = order.OrderId.Trim();
             var normalizedCustomer = order.CustomerName.Trim();
-            if (HasControlOrLineSeparator(normalizedId))
-                throw new ArgumentException("Order ID cannot contain control characters or line separators", nameof(order));
-            if (HasControlOrLineSeparator(normalizedCustomer))
-                throw new ArgumentException("Customer name cannot contain control characters or line separators", nameof(order));
 
             var normalizedOrder = order with
             {
@@ -158,6 +173,7 @@ namespace OrderService
             if (string.IsNullOrWhiteSpace(orderId))
                 throw new ArgumentException("Order ID cannot be empty", nameof(orderId));
 
+            ValidateText(orderId, nameof(orderId));
             var normalizedId = orderId.Trim();
             var normalizedNextStatus = NormalizeStatus(nextStatus);
 

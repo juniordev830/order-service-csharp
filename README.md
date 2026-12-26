@@ -23,7 +23,7 @@ flowchart TD
     A -->|"cadastra e muda estado em"| C
     H -->|"admite mutações e aguarda recibo"| Q
     Q -->|"executa mutação atômica"| C
-    H -->|"consulta"| D
+    H -->|"confere filtros e consulta"| D
     H -->|"resumo anônimo"| E
     C -->|"armazena pedidos do modelo"| B
     A -->|"usa consulta de"| D
@@ -123,6 +123,8 @@ Não coloque dados reais de clientes neste demonstrador.
 | GET /orders | status opcional, page (0+), pageSize (1–100) | 200, snapshot e indicadores |
 | GET /orders/DEMO-1 | ID | 200, pedido e histórico coerentes |
 | PATCH /orders/DEMO-1/status | `{"nextStatus":"CONFIRMED","expectedStatus":"PENDING"}` | 200, recibo de transição |
+
+`GET /orders` aceita somente `status`, `page` e `pageSize`, mantendo nomes de parâmetros sem distinção de maiúsculas/minúsculas. Parâmetros desconhecidos, repetidos (inclusive variantes de caixa), vazios ou inválidos retornam 400 `invalid_filter`, sem devolver pedidos. A ausência dos parâmetros preserva os filtros e a paginação padrão.
 
 IDs HTTP aceitam letras/dígitos ASCII, hífen e sublinhado (1–80 caracteres);
 nomes têm até 200 unidades UTF-16 e status têm até 32. Corpo limitado a 16 KiB. Campos JSON não reconhecidos ou repetidos (inclusive variantes de caixa)

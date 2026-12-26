@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -24,6 +25,8 @@ public static class OrderHttpApi
 
     private static bool ValidId(string? value) => value is { Length: >= 1 and <= OrderRepository.MaxOrderIdLength }
         && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    private static readonly string[] OrderListParameters = { "status", "page", "pageSize" };
 
     private static readonly JsonSerializerOptions InputOptions = new(JsonSerializerDefaults.Web)
     {
@@ -160,10 +163,29 @@ public static class OrderHttpApi
             try { return Results.Ok(OrderFinancials.Summarize(repository)); }
             catch (OverflowException) { return Error(422, "amount_overflow"); }
         });
-        app.MapGet("/orders", (string? status, int? page, int? pageSize) =>
+        app.MapGet("/orders", (HttpContext context) =>
         {
-            if (status is { Length: > OrderRepository.MaxStatusLength }) return Error(400, "invalid_filter");
-            try { return Results.Ok(OrderInsights.Query(repository, status, page ?? 0, pageSize ?? 20)); }
+            // A misspelled filter must never silently turn into an unfiltered
+            // catalogue response. Query keys retain case-insensitive binding.
+            var query = context.Request.Query;
+            foreach (var parameter in query)
+                if (parameter.Value.Count != 1 ||
+                    !OrderListParameters.Contains(parameter.Key, StringComparer.OrdinalIgnoreCase))
+                    return Error(400, "invalid_filter");
+
+            var status = query.TryGetValue("status", out var statuses) ? statuses[0] : null;
+            if (status is { Length: > OrderRepository.MaxStatusLength } ||
+                (query.ContainsKey("status") && string.IsNullOrWhiteSpace(status)))
+                return Error(400, "invalid_filter");
+
+            int page = 0, pageSize = 20;
+            if ((query.TryGetValue("page", out var pages) &&
+                    !int.TryParse(pages[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out page)) ||
+                (query.TryGetValue("pageSize", out var sizes) &&
+                    !int.TryParse(sizes[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out pageSize)))
+                return Error(400, "invalid_filter");
+
+            try { return Results.Ok(OrderInsights.Query(repository, status, page, pageSize)); }
             catch (ArgumentException) { return Error(400, "invalid_filter"); }
             catch (OverflowException) { return Error(422, "amount_overflow"); }
         });

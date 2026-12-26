@@ -152,6 +152,16 @@ class CandidateTest(unittest.TestCase):
                         status, _, _ = request("/orders", {"orderId": f"fixture-{i}", "customerName": "Synthetic private", "totalAmount": 2})
                         self.assertEqual(status, 201)
                         count = i + 1
+                        if count == 1:
+                            for query in ("state=PENDING", "status=PENDING&STATUS=PENDING",
+                                          "page=0&page=1", "status=", "pageSize="):
+                                code, body, headers = request("/orders?" + query)
+                                self.assertEqual((code, body), (400, {"error": "invalid_filter"}))
+                                self.assertEqual(headers["Cache-Control"], "no-store")
+                            code, page, _ = request("/orders?STATUS=pending&pageSize=1")
+                            self.assertEqual(code, 200)
+                            self.assertEqual(page["totalMatching"], 1)
+                            self.assertEqual([item["orderId"] for item in page["items"]], ["fixture-0"])
                         if count in (100, 500, 1000, 10_000):
                             timings = []
                             for repetition in range(6):

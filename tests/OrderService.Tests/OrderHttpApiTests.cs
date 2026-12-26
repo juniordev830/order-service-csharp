@@ -14,6 +14,43 @@ public sealed class OrderHttpApiTests
     private const string Token = "synthetic-test-token-0123456789-abcd";
 
     [Fact]
+    public async Task OrderListRejectsUnknownOrRepeatedFiltersWithoutReturningUnfilteredData()
+    {
+        var repository = new OrderRepository();
+        repository.AddOrder(new Order("DEMO-A", "Synthetic private fixture", 1m, "PENDING"));
+        repository.AddOrder(new Order("DEMO-B", "Synthetic private fixture", 2m, "CONFIRMED"));
+        await using var app = OrderHttpApi.Create(repository, Token, 0);
+        await app.StartAsync();
+        try
+        {
+            var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!;
+            using var client = new HttpClient { BaseAddress = new Uri(Assert.Single(addresses.Addresses)) };
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+            foreach (var query in new[] {
+                "state=PENDING", "status=PENDING&privateFixture=1",
+                "page=0&page=1", "pageSize=1&PAGESIZE=2",
+                "status=PENDING&STATUS=CONFIRMED", "status=PENDING&status=PENDING",
+                "status=", "page=", "pageSize=", "page=abc", "pageSize=2147483648"
+            })
+            {
+                using var result = await client.GetAsync("/orders?" + query);
+                Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+                Assert.True(result.Headers.CacheControl?.NoStore);
+                using var error = JsonDocument.Parse(await result.Content.ReadAsStringAsync());
+                Assert.Equal("invalid_filter", error.RootElement.GetProperty("error").GetString());
+                Assert.DoesNotContain("Synthetic private fixture", error.RootElement.GetRawText());
+            }
+            using var valid = await client.GetAsync("/orders?STATUS=pending&PAGE=0&pageSize=1");
+            Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+            using var page = JsonDocument.Parse(await valid.Content.ReadAsStringAsync());
+            Assert.Equal(1, page.RootElement.GetProperty("totalMatching").GetInt32());
+            Assert.Equal("DEMO-A", Assert.Single(page.RootElement.GetProperty("items").EnumerateArray()).GetProperty("orderId").GetString());
+            Assert.Equal(2, repository.GetAllOrders().Count);
+        }
+        finally { await app.StopAsync(); }
+    }
+
+    [Fact]
     public async Task LocalApiRequiresAuthenticationAndEnforcesAtomicLifecycle()
     {
         var repository = new OrderRepository();

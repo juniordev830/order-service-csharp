@@ -23,7 +23,7 @@ adversárias; em Windows, controle também as permissões da pasta.
 O verificador cria dois ZIPs idênticos, confere manifesto SHA-256, restaura
 com fontes NuGet vazias, compila o código extraído e executa a CLI real.
 Também inicia a API em loopback com token descartável fictício e verifica
-autenticação, criação, agregados anônimos e cancelamento. Mede a mediana de
+autenticação, criação, agregados anônimos e cancelamento. A suíte HTTP também verifica que parâmetros de listagem desconhecidos, repetidos ou vazios são recusados antes da consulta. Mede a mediana de
 cinco consultas HTTP após aquecimento, com 100, 500, 1.000 e 10.000 registros
 sintéticos. A extração também verifica o limite: 10.000 registros admitidos,
 o seguinte retorna 507, duplicados continuam em 409 e uma transição permanece

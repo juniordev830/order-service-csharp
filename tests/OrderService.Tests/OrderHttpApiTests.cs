@@ -14,6 +14,51 @@ public sealed class OrderHttpApiTests
     private const string Token = "synthetic-test-token-0123456789-abcd";
 
     [Fact]
+    public async Task MalformedUnicodeJsonIsRejectedBeforeAnyCommand()
+    {
+        var repository = new OrderRepository();
+        await using var app = OrderHttpApi.Create(repository, Token, 0);
+        await app.StartAsync();
+        try
+        {
+            var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!;
+            using var client = new HttpClient { BaseAddress = new Uri(Assert.Single(addresses.Addresses)) };
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+            var fixtures = new[]
+            {
+                System.Text.Encoding.UTF8.GetBytes("{\"orderId\":\"BAD\",\"customerName\":\"Demo\",\"totalAmount\":1,\"\\uD800\":0}"),
+                System.Text.Encoding.UTF8.GetBytes("{\"orderId\":\"BAD\",\"customerName\":\"\\uD800\",\"totalAmount\":1}"),
+                "{\"orderId\":\"BAD\",\"customerName\":\""u8.ToArray().Concat(new byte[] { 0xff })
+                    .Concat("\",\"totalAmount\":1}"u8.ToArray()).ToArray(),
+                "{\"orderId\":\"BAD\",\"customerName\":\"Demo\",\"totalAmount\":1,\""u8.ToArray()
+                    .Concat(new byte[] { 0xff }).Concat("\":0}"u8.ToArray()).ToArray()
+            };
+            foreach (var bytes in fixtures)
+            {
+                using var body = new ByteArrayContent(bytes);
+                body.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                using var response = await client.PostAsync("/orders", body);
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                Assert.Contains("invalid_request", await response.Content.ReadAsStringAsync());
+                Assert.Empty(repository.GetAllOrders());
+            }
+            using var valid = await client.PostAsJsonAsync("/orders", new
+                { orderId = "OK", customerName = "Demo 🚲", totalAmount = 1m });
+            Assert.Equal(HttpStatusCode.Created, valid.StatusCode);
+            Assert.Equal("Demo 🚲", repository.GetOrderById("OK")!.CustomerName);
+            using var malformedStatus = new StringContent(
+                "{\"nextStatus\":\"CONFIRMED\",\"expectedStatus\":\"\\uDC00\"}",
+                System.Text.Encoding.UTF8, "application/json");
+            using var invalidPatch = await client.PatchAsync("/orders/OK/status", malformedStatus);
+            Assert.Equal(HttpStatusCode.BadRequest, invalidPatch.StatusCode);
+            Assert.Contains("invalid_request", await invalidPatch.Content.ReadAsStringAsync());
+            Assert.Equal("PENDING", repository.GetOrderById("OK")!.Status);
+            Assert.Single(repository.GetOrderHistory("OK"));
+        }
+        finally { await app.StopAsync(); }
+    }
+
+    [Fact]
     public async Task OrderListRejectsUnknownOrRepeatedFiltersWithoutReturningUnfilteredData()
     {
         var repository = new OrderRepository();

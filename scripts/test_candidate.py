@@ -124,7 +124,7 @@ class CandidateTest(unittest.TestCase):
                         if auth:
                             headers["Authorization"] = "Bearer " + token
                         req = Request(f"http://127.0.0.1:{port}" + path,
-                                      data=json.dumps(data).encode() if data is not None else None,
+                                      data=data if isinstance(data, bytes) else json.dumps(data).encode() if data is not None else None,
                                       headers=headers, method=method)
                         try:
                             with urlopen(req, timeout=5) as response:
@@ -148,6 +148,13 @@ class CandidateTest(unittest.TestCase):
                     bad = {"orderId": "invalid-text", "customerName": "Synthetic\n", "totalAmount": 2}
                     self.assertEqual(request("/orders", bad)[0], 400)
                     self.assertEqual(request("/orders/invalid-text")[0], 404)
+                    for malformed in (
+                        br'{"orderId":"invalid-unicode","customerName":"Demo","totalAmount":1,"\uD800":0}',
+                        b'{"orderId":"invalid-unicode","customerName":"\xff","totalAmount":1}',
+                    ):
+                        code, body, _ = request("/orders", malformed)
+                        self.assertEqual((code, body), (400, {"error": "invalid_request"}))
+                    self.assertEqual(request("/orders/invalid-unicode")[0], 404)
                     for i in range(10_000):
                         status, _, _ = request("/orders", {"orderId": f"fixture-{i}", "customerName": "Synthetic private", "totalAmount": 2})
                         self.assertEqual(status, 201)

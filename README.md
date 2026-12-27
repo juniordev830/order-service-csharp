@@ -14,7 +14,7 @@ A [demonstração de console](Program.cs) usa pedidos em memória. A [classe do 
 flowchart TD
   subgraph MAPA["Fluxo do projeto"]
     A("Demonstração / resumo JSON<br/>Program.cs")
-    H("API HTTP autenticada local<br/>OrderHttpApi.cs")
+    H("API HTTP local autenticada, valida JSON e Unicode<br/>OrderHttpApi.cs")
     Q("Fila limitada e worker assíncrono<br/>OrderCommandProcessor.cs")
     B("Modelos e estados<br/>Order.cs")
     C("Catálogo em memória, texto validado, até 10 mil pedidos<br/>OrderRepository.cs")
@@ -128,7 +128,7 @@ Não coloque dados reais de clientes neste demonstrador.
 
 IDs HTTP aceitam letras/dígitos ASCII, hífen e sublinhado (1–80 caracteres);
 nomes têm até 200 unidades UTF-16 e status têm até 32. Corpo limitado a 16 KiB. Campos JSON não reconhecidos ou repetidos (inclusive variantes de caixa)
-são recusados. Envie JSON UTF-8 com Content-Type apropriado; tipo ou codificação
+são recusados. UTF-8 inválido ou escapes Unicode com substitutos isolados em nomes de campos ou valores retornam 400 `invalid_request`, sem admitir o comando nem alterar o histórico. Envie JSON UTF-8 com Content-Type apropriado; tipo ou codificação
 incompatível retorna 415. Sem token válido: 401; entrada inválida: 400;
 pedido inexistente: 404; duplicidade ou transição concorrente: 409; overflow
 de relatório: 422. Requisições grandes retornam 413. Fila cheia/encerrada retorna

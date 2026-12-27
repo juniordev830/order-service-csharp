@@ -60,6 +60,10 @@ public static class OrderHttpApi
             return value is null ? (null, Error(400, "invalid_request")) : (value, null);
         }
         catch (JsonException) { return (null, Error(400, "invalid_request")); }
+        // JsonDocument decodes property names lazily. Malformed UTF-8 or
+        // unpaired escaped surrogate code units may surface as
+        // InvalidOperationException when reading a name or string value.
+        catch (InvalidOperationException) { return (null, Error(400, "invalid_request")); }
     }
 
     private static IResult Error(int status, string code) => Results.Json(new { error = code }, statusCode: status);

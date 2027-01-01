@@ -26,7 +26,22 @@ public static class OrderHttpApi
     private static bool ValidId(string? value) => value is { Length: >= 1 and <= OrderRepository.MaxOrderIdLength }
         && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
-    private static readonly string[] OrderListParameters = { "status", "page", "pageSize" };
+    private static readonly string[] OrderListParameters = { "status", "page", "pageSize", "minAmount", "maxAmount" };
+
+    // Restrict to at most 28 digits to avoid Decimal.TryParse silently
+    // rounding an overly precise boundary. Accept only invariant decimal text.
+    private static bool TryAmountBound(string? text, out decimal amount)
+    {
+        amount = 0m;
+        if (string.IsNullOrEmpty(text) || text.Length > 29 ||
+            text[0] == '.' || text[^1] == '.' ||
+            text.Count(c => c == '.') > 1 ||
+            text.Any(c => !char.IsAsciiDigit(c) && c != '.') ||
+            text.Count(char.IsAsciiDigit) > 28)
+            return false;
+        return decimal.TryParse(text, NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture, out amount);
+    }
 
     private static readonly JsonSerializerOptions InputOptions = new(JsonSerializerDefaults.Web)
     {
@@ -162,10 +177,28 @@ public static class OrderHttpApi
             catch (InvalidOperationException) { return Error(409, "status_conflict"); }
         });
         // Aggregate without serializing any customer, ID, or history fields.
-        app.MapGet("/summary/orders", () =>
+        app.MapGet("/summary/orders", (HttpContext context) =>
         {
+            if (context.Request.Query.Count != 0) return Error(400, "invalid_filter");
             try { return Results.Ok(OrderFinancials.Summarize(repository)); }
             catch (OverflowException) { return Error(422, "amount_overflow"); }
+        });
+        app.MapGet("/summary/orders/counts", (HttpContext context) =>
+        {
+            if (context.Request.Query.Count != 0) return Error(400, "invalid_filter");
+            return Results.Ok(OrderFinancials.CountByStatus(repository));
+        });
+        app.MapGet("/summary/orders/counts/as-of", (HttpContext context) =>
+        {
+            var query = context.Request.Query;
+            string[] formats = { "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'" };
+            if (query.Count != 1 || !query.TryGetValue("at", out var values) ||
+                values.Count != 1 || values[0] is not { Length: >= 20 and <= 28 } text ||
+                text.EndsWith(".Z", StringComparison.Ordinal) ||
+                !DateTimeOffset.TryParseExact(text, formats, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var reference))
+                return Error(400, "invalid_filter");
+            return Results.Ok(repository.CountByStatusAt(reference));
         });
         app.MapGet("/orders", (HttpContext context) =>
         {
@@ -189,7 +222,20 @@ public static class OrderHttpApi
                     !int.TryParse(sizes[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out pageSize)))
                 return Error(400, "invalid_filter");
 
-            try { return Results.Ok(OrderInsights.Query(repository, status, page, pageSize)); }
+            bool hasMinimum = query.TryGetValue("minAmount", out var minimums);
+            bool hasMaximum = query.TryGetValue("maxAmount", out var maximums);
+            decimal minimum = 0m, maximum = 0m;
+            if (hasMinimum != hasMaximum ||
+                (hasMinimum && (!TryAmountBound(minimums[0], out minimum) ||
+                    !TryAmountBound(maximums[0], out maximum) || minimum > maximum)))
+                return Error(400, "invalid_filter");
+
+            try
+            {
+                return Results.Ok(hasMinimum
+                    ? OrderInsights.QueryByAmount(repository, minimum, maximum, status, page, pageSize)
+                    : OrderInsights.Query(repository, status, page, pageSize));
+            }
             catch (ArgumentException) { return Error(400, "invalid_filter"); }
             catch (OverflowException) { return Error(422, "amount_overflow"); }
         });

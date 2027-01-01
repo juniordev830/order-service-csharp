@@ -26,6 +26,12 @@ histórico, duplicidade 409 em catálogo cheio, 507 para novo ID e leitura e
 transição após saturação. O processo extraído valida o limite padrão.
 O teste de pacote verifica fontes sem aliases, identidade, permissões POSIX,
 limpeza após falha e preservação de destino existente ou substituído.
+Também cobre fonte acima de 2 MiB, exatamente no limite, crescimento
+durante leitura e alteração de fonte já coletada antes de abrir a seguinte;
+as recusas não publicam ZIP nem reescrevem a origem. Também verifica que o
+destino não aparece durante a montagem, alterações detectáveis durante
+o estágio são recusadas e o temporário é removido em falha. O modo
+--package-only não executa compilação ou HTTP .NET.
 Dados em memória desaparecem ao finalizar. Próxima etapa: contratos da camada de persistência e testes de recuperação de falhas antes de ampliar a API para além da demonstração local.
 
 ### Checklist para PR

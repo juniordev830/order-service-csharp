@@ -8,6 +8,7 @@ import socket
 import stat
 from statistics import median
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import time
 import unittest
@@ -50,6 +51,62 @@ class CandidateTest(unittest.TestCase):
                         build(root / "candidate.zip")
             self.assertFalse((root / "candidate.zip").exists())
 
+    def test_rejects_oversized_source_before_creating_archive(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "README.md"
+            source.write_bytes(b"x" * (2 * 1024 * 1024 + 1))
+            with patch.object(package_candidate, "ROOT", root), patch.object(package_candidate, "FILES", ("README.md",)):
+                with self.assertRaises(ValueError):
+                    build(root / "candidate.zip")
+            self.assertFalse((root / "candidate.zip").exists())
+            self.assertEqual(source.stat().st_size, 2 * 1024 * 1024 + 1)
+
+    def test_rechecks_sources_already_collected(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            first = root / "README.md"
+            second = root / "Order.cs"
+            first.write_bytes(b"synthetic first revision")
+            second.write_bytes(b"synthetic second source")
+            real_open = os.open
+            def edit_first(name, flags, *args, **kwargs):
+                if Path(name) == second:
+                    first.write_bytes(b"synthetic revised documentation")
+                return real_open(name, flags, *args, **kwargs)
+            with patch.object(package_candidate, "ROOT", root), patch.object(package_candidate, "FILES", ("README.md", "Order.cs")):
+                with patch.object(os, "open", side_effect=edit_first):
+                    with self.assertRaises(ValueError):
+                        build(root / "candidate.zip")
+            self.assertFalse((root / "candidate.zip").exists())
+            self.assertEqual(first.read_bytes(), b"synthetic revised documentation")
+
+    def test_rejects_growth_during_read_and_accepts_exact_limit(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "README.md"
+            source.write_bytes(b"x" * (2 * 1024 * 1024))
+            with patch.object(package_candidate, "ROOT", root), patch.object(package_candidate, "FILES", ("README.md",)):
+                build(root / "exact.zip")
+                with ZipFile(root / "exact.zip") as archive:
+                    self.assertEqual(archive.getinfo("README.md").file_size, 2 * 1024 * 1024)
+                real_stat = os.fstat
+                changed = False
+                def grow_after_stat(fd):
+                    nonlocal changed
+                    result = real_stat(fd)
+                    if not changed:
+                        changed = True
+                        with source.open("ab") as writer:
+                            writer.write(b"x")
+                    return result
+                with patch.object(os, "fstat", side_effect=grow_after_stat):
+                    with self.assertRaises(ValueError):
+                        build(root / "candidate.zip")
+            self.assertFalse((root / "candidate.zip").exists())
+            self.assertTrue(changed)
+            self.assertEqual(source.stat().st_size, 2 * 1024 * 1024 + 1)
+
     @unittest.skipUnless(os.name == "posix", "POSIX permission bits")
     def test_private_archive_even_with_permissive_umask(self):
         with TemporaryDirectory() as folder:
@@ -69,18 +126,68 @@ class CandidateTest(unittest.TestCase):
                     build(output)
             self.assertFalse(output.exists())
 
+    def test_archive_not_visible_while_staging(self):
+        with TemporaryDirectory() as folder:
+            output = Path(folder) / "candidate.zip"
+            real_write = ZipFile.writestr
+            def observe(*args, **kwargs):
+                self.assertFalse(output.exists())
+                return real_write(*args, **kwargs)
+            with patch.object(ZipFile, "writestr", autospec=True, side_effect=observe):
+                build(output)
+            self.assertTrue(output.is_file())
+
+    def test_rejects_source_changed_during_zip_staging(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "README.md"
+            source.write_bytes(b"original")
+            destination = root / "candidate.zip"
+            real_write = ZipFile.writestr
+            def mutate(*args, **kwargs):
+                source.write_bytes(b"new contents")
+                return real_write(*args, **kwargs)
+            with patch.object(package_candidate, "ROOT", root), patch.object(package_candidate, "FILES", ("README.md",)):
+                with patch.object(ZipFile, "writestr", autospec=True, side_effect=mutate):
+                    with self.assertRaises(ValueError):
+                        build(destination)
+            self.assertFalse(destination.exists())
+            self.assertEqual(set(root.iterdir()), {source})
+
     @unittest.skipUnless(os.name == "posix", "POSIX permits replacing open files")
     def test_failed_write_preserves_replacement(self):
         with TemporaryDirectory() as folder:
             output = Path(folder) / "candidate.zip"
             def replace_then_fail(*args, **kwargs):
-                output.unlink()
                 output.write_bytes(b"new fixture")
                 raise OSError("synthetic failure")
             with patch.object(ZipFile, "writestr", side_effect=replace_then_fail):
                 with self.assertRaises(OSError):
                     build(output)
             self.assertEqual(output.read_bytes(), b"new fixture")
+
+    def test_package_integrity(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            a, b = root / "a.zip", root / "b.zip"
+            digest = build(a)
+            self.assertEqual(digest, build(b))
+            self.assertEqual(a.read_bytes(), b.read_bytes())
+            with self.assertRaises(FileExistsError):
+                build(a)
+            clean = root / "clean"
+            with ZipFile(a) as archive:
+                self.assertIsNone(archive.testzip())
+                manifest = json.loads(archive.read("MANIFEST.json"))
+                self.assertEqual(set(archive.namelist()), set(FILES) | {"MANIFEST.json"})
+                self.assertEqual(set(manifest["sha256"]), set(FILES))
+                archive.extractall(clean)
+            for name, checksum in manifest["sha256"].items():
+                self.assertEqual(hashlib.sha256((clean / name).read_bytes()).hexdigest(), checksum)
+            with patch.object(package_candidate, "ROOT", clean):
+                self.assertEqual(digest, build(root / "rebuild.zip"))
+            self.assertEqual(a.read_bytes(), (root / "rebuild.zip").read_bytes())
+            self.assertFalse(list(root.glob(".order-candidate-*.tmp")))
 
     def test_candidate(self):
         with TemporaryDirectory() as folder:
@@ -144,6 +251,14 @@ class CandidateTest(unittest.TestCase):
                         raise AssertionError("local process did not start")
                     self.assertEqual(status, 401)
                     self.assertEqual(request("/summary/orders")[1]["recordedTotal"], 0)
+                    self.assertEqual(request("/summary/orders/counts", auth=False)[0], 401)
+                    code, counts, headers = request("/summary/orders/counts")
+                    self.assertEqual(code, 200)
+                    self.assertEqual(set(counts), {"orderCount", "countsByStatus"})
+                    self.assertEqual(counts["orderCount"], 0)
+                    self.assertEqual(headers["Cache-Control"], "no-store")
+                    self.assertEqual(request("/summary/orders/counts?status=PENDING")[0], 400)
+                    self.assertEqual(request("/summary/orders?status=PENDING")[0], 400)
                     # Reject malformed text before trimming or making any mutation.
                     bad = {"orderId": "invalid-text", "customerName": "Synthetic\n", "totalAmount": 2}
                     self.assertEqual(request("/orders", bad)[0], 400)
@@ -160,6 +275,14 @@ class CandidateTest(unittest.TestCase):
                         self.assertEqual(status, 201)
                         count = i + 1
                         if count == 1:
+                            code, historical, headers = request("/summary/orders/counts/as-of?at=9999-12-31T23:59:59Z")
+                            self.assertEqual(code, 200)
+                            self.assertEqual(set(historical), {"orderCount", "countsByStatus"})
+                            self.assertEqual(historical["orderCount"], 1)
+                            self.assertEqual(historical["countsByStatus"]["PENDING"], 1)
+                            self.assertEqual(headers["Cache-Control"], "no-store")
+                            self.assertEqual(request("/summary/orders/counts/as-of?at=0001-01-01T00:00:00Z")[1]["orderCount"], 0)
+                            self.assertEqual(request("/summary/orders/counts/as-of?at=2027-01-01")[0], 400)
                             for query in ("state=PENDING", "status=PENDING&STATUS=PENDING",
                                           "page=0&page=1", "status=", "pageSize="):
                                 code, body, headers = request("/orders?" + query)
@@ -169,6 +292,13 @@ class CandidateTest(unittest.TestCase):
                             self.assertEqual(code, 200)
                             self.assertEqual(page["totalMatching"], 1)
                             self.assertEqual([item["orderId"] for item in page["items"]], ["fixture-0"])
+                            code, page, _ = request("/orders?minAmount=2&maxAmount=2")
+                            self.assertEqual(code, 200)
+                            self.assertEqual(page["totalMatching"], 1)
+                            code, page, _ = request("/orders?minAmount=2.01&maxAmount=3")
+                            self.assertEqual(code, 200)
+                            self.assertEqual(page["totalMatching"], 0)
+                            self.assertEqual(request("/orders?minAmount=2")[0], 400)
                         if count in (100, 500, 1000, 10_000):
                             timings = []
                             for repetition in range(6):
@@ -199,6 +329,11 @@ class CandidateTest(unittest.TestCase):
                     status, _, _ = request("/orders/fixture-0/status", {"expectedStatus": "PENDING", "nextStatus": "CANCELLED"}, method="PATCH")
                     self.assertEqual(status, 200)
                     self.assertEqual(request("/summary/orders")[1]["cancelledAmount"], 2)
+                    code, counts, _ = request("/summary/orders/counts")
+                    self.assertEqual(code, 200)
+                    self.assertEqual(counts["orderCount"], 10_000)
+                    self.assertEqual(counts["countsByStatus"]["CANCELLED"], 1)
+                    self.assertEqual(counts["countsByStatus"]["PENDING"], 9999)
                 finally:
                     app.terminate()
                     app.wait(timeout=15)
@@ -206,4 +341,10 @@ class CandidateTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if "--package-only" in sys.argv:
+        sys.argv.remove("--package-only")
+        names = [name for name in unittest.defaultTestLoader.getTestCaseNames(CandidateTest)
+                 if name != "test_candidate"]
+        suite = unittest.TestSuite(CandidateTest(name) for name in names)
+        sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
     unittest.main()

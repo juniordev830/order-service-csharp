@@ -19,16 +19,22 @@ flowchart TD
     B("Modelos e estados<br/>Order.cs")
     C("Catálogo em memória, texto validado, até 10 mil pedidos<br/>OrderRepository.cs")
     D("Consulta e agrupamento<br/>OrderInsights.cs")
-    E("Resumo financeiro<br/>OrderFinancials.cs")
+    E("Resumo financeiro / contagens sem valores<br/>OrderFinancials.cs")
     A -->|"cadastra e muda estado em"| C
     H -->|"admite mutações e aguarda recibo"| Q
     Q -->|"executa mutação atômica"| C
-    H -->|"confere filtros e consulta"| D
-    H -->|"resumo anônimo"| E
+    H -->|"confere filtros de status/faixa de valor e consulta"| D
+    H -->|"resumo agregado"| E
     C -->|"armazena pedidos do modelo"| B
     A -->|"usa consulta de"| D
     D -->|"lê uma visão de"| C
     E -->|"lê uma visão de"| C
+    H -->|"contagem histórica por instante"| C
+  end
+  subgraph PCK["Distribuição educacional interna"]
+    S("Fontes permitidas") --> P("Coleta limitada e rechecagem da origem<br/>scripts/package_candidate.py")
+    P --> T("ZIP temporário privado<br/>CRC + rechecagem")
+    T --> Z("Publicação exclusiva + manifesto SHA-256")
   end
   classDef card fill:#f1f3ff,stroke:#8b80ad,color:#222440
   classDef output fill:#e6f4ea,stroke:#82a993,color:#20362b
@@ -119,12 +125,24 @@ Não coloque dados reais de clientes neste demonstrador.
 | Método e caminho | Entrada | Resposta |
 |---|---|---|
 | POST /orders | `{"orderId":"DEMO-1","customerName":"Exemplo","totalAmount":49.90}` | 201, recibo de criação atômico (PENDING) |
+| GET /summary/orders/counts | token obrigatório | 200, contagens por situação sem valores ou identificação; 400 se houver filtros |
+| GET /summary/orders/counts/as-of | at obrigatório (UTC) | 200, contagens de situações registradas até o instante; 400 entrada inválida |
 | GET /summary/orders | token obrigatório | 200, resumo financeiro agregado, sem IDs, nomes ou histórico; 422 em overflow |
-| GET /orders | status opcional, page (0+), pageSize (1–100) | 200, snapshot e indicadores |
+| GET /orders | status opcional, page (0+), pageSize (1–100), minAmount e maxAmount juntos | 200, snapshot e indicadores |
 | GET /orders/DEMO-1 | ID | 200, pedido e histórico coerentes |
 | PATCH /orders/DEMO-1/status | `{"nextStatus":"CONFIRMED","expectedStatus":"PENDING"}` | 200, recibo de transição |
 
-`GET /orders` aceita somente `status`, `page` e `pageSize`, mantendo nomes de parâmetros sem distinção de maiúsculas/minúsculas. Parâmetros desconhecidos, repetidos (inclusive variantes de caixa), vazios ou inválidos retornam 400 `invalid_filter`, sem devolver pedidos. A ausência dos parâmetros preserva os filtros e a paginação padrão.
+`GET /orders` aceita somente `status`, `page`, `pageSize`, `minAmount` e `maxAmount`, mantendo nomes de parâmetros sem distinção de maiúsculas/minúsculas. Parâmetros desconhecidos, repetidos (inclusive variantes de caixa), vazios ou inválidos retornam 400 `invalid_filter`, sem devolver pedidos. A ausência dos parâmetros preserva os filtros e a paginação padrão.
+
+Use `GET /orders?minAmount=20.00&maxAmount=50.00&status=PENDING` para selecionar um intervalo inclusivo de valores registrados antes da paginação. Os dois limites são obrigatórios juntos, não negativos, com ponto decimal, até 28 dígitos (sem separadores de milhar, expoentes ou sinais); limite invertido retorna 400. Os indicadores globais continuam abrangendo todos os pedidos, e `matchingAmount` abrange a seleção inteira. Os dois endpoints de resumo sem referência recusam parâmetros (400), evitando que uma consulta com filtro incorreto retorne totais globais. Valores simulados, não pagamentos reais.
+
+`GET /summary/orders/counts/as-of?at=2027-01-01T00:00:00Z` retorna apenas
+quantidade e contagens por estado, incluindo zeros, sob a mesma trava do
+histórico. Somente UTC ISO com segundos e fração opcional de até 7 dígitos;
+limite inclusivo, pedidos criados depois excluídos, empates por sequência
+registrada. Não aceita outros filtros. É uma visão dos eventos registrados
+na instância atual, não previsão nem recuperação de dados perdidos após
+reinício. Nada é alterado e nenhuma informação individual é retornada.
 
 IDs HTTP aceitam letras/dígitos ASCII, hífen e sublinhado (1–80 caracteres);
 nomes têm até 200 unidades UTF-16 e status têm até 32. Corpo limitado a 16 KiB. Campos JSON não reconhecidos ou repetidos (inclusive variantes de caixa)
@@ -308,8 +326,16 @@ Quais invariantes devem permanecer verdadeiras quando duas transições chegam a
 
 O [guia do candidato 0.2.0](docs/CANDIDATO.md) documenta o ZIP reproduzível,
 validação do processo extraído e benchmark. O empacotador rejeita aliases
-de fontes, cria o ZIP com acesso restrito em POSIX e remove candidatos
-incompletos após falhas de gravação. `GET /summary/orders` retorna
+de fontes, limita cada arquivo a 2 MiB e confere novamente todas as fontes
+antes de montar e publicar o destino. O ZIP temporário privado (0600 em POSIX)
+é validado por CRC e lista de membros antes da publicação exclusiva por hard link;
+falhas removem o temporário sem expor pacote parcial ou sobrescrever o destino.
+Não é snapshot atômico: use checkout estável, pasta confiável e sistema de arquivos
+com suporte a hard links. `GET /summary/orders` retorna
 valores registrados agrupados, sem dados de identificação dos pedidos.
 Exige token e usa `Cache-Control: no-store`; não representa receita ou pagamento.
+`GET /summary/orders/counts` oferece somente contagens, sem valores; funciona
+mesmo quando a soma dos valores registrados excederia o limite decimal.
+O relatório não aceita filtros e não modifica os pedidos; contagens pequenas
+podem revelar informação por inferência.
 A licença autoral continua pendente.

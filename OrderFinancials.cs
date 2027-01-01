@@ -14,10 +14,24 @@ namespace OrderService
         decimal AverageOrderAmount,
         IReadOnlyDictionary<string, decimal> AmountsByStatus);
 
+    public sealed record OrderCountSnapshot(int OrderCount, IReadOnlyDictionary<string, int> CountsByStatus);
+
     public static class OrderFinancials
     {
         private static readonly string[] Statuses =
             { "PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED" };
+
+        /// <summary>Counts orders without aggregating or exposing any recorded amounts.</summary>
+        public static OrderCountSnapshot CountByStatus(OrderRepository repository)
+        {
+            ArgumentNullException.ThrowIfNull(repository);
+            var orders = repository.GetAllOrders();
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var status in Statuses) counts.Add(status, 0);
+            foreach (var order in orders) counts[order.Status]++;
+            return new OrderCountSnapshot(orders.Count,
+                new ReadOnlyDictionary<string, int>(counts));
+        }
 
         /// <summary>
         /// Compute status-grouped financial indicators from one consistent repository snapshot.

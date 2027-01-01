@@ -13,6 +13,69 @@ public sealed class OrderHttpApiTests
 {
     private const string Token = "synthetic-test-token-0123456789-abcd";
 
+    private sealed class ReportClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; }
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public async Task HistoricalCountsUseInclusiveRecordedEventsWithoutExposingDetails()
+    {
+        var clock = new ReportClock { Now = new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero) };
+        var repository = new OrderRepository(clock);
+        repository.AddOrder(new Order("A", "Synthetic private fixture", decimal.MaxValue, "PENDING"));
+        clock.Now = clock.Now.AddSeconds(1);
+        repository.UpdateOrderStatus("A", "CONFIRMED");
+        repository.UpdateOrderStatus("A", "SHIPPED");
+        clock.Now = clock.Now.AddSeconds(1);
+        repository.AddOrder(new Order("B", "Synthetic private fixture", 1m, "CANCELLED"));
+        await using var app = OrderHttpApi.Create(repository, Token, 0);
+        await app.StartAsync();
+        try
+        {
+            var address = Assert.Single(app.Services.GetRequiredService<IServer>()
+                .Features.Get<IServerAddressesFeature>()!.Addresses);
+            using var client = new HttpClient { BaseAddress = new Uri(address) };
+            const string path = "/summary/orders/counts/as-of";
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path + "?at=2027-01-01T00:00:01Z")).StatusCode);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+            foreach (var (at, total, pending, shipped, cancelled) in new[]
+            {
+                ("2026-12-31T23:59:59.9999999Z", 0, 0, 0, 0),
+                ("2027-01-01T00:00:00Z", 1, 1, 0, 0),
+                ("2027-01-01T00:00:00.9999999Z", 1, 1, 0, 0),
+                ("2027-01-01T00:00:01Z", 1, 0, 1, 0),
+                ("2027-01-01T00:00:02Z", 2, 0, 1, 1)
+            })
+            {
+                using var response = await client.GetAsync(path + "?at=" + at);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.True(response.Headers.CacheControl?.NoStore);
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.Equal(2, json.RootElement.EnumerateObject().Count());
+                Assert.Equal(total, json.RootElement.GetProperty("orderCount").GetInt32());
+                var counts = json.RootElement.GetProperty("countsByStatus");
+                Assert.Equal(5, counts.EnumerateObject().Count());
+                Assert.Equal(total, counts.EnumerateObject().Sum(x => x.Value.GetInt32()));
+                Assert.Equal(pending, counts.GetProperty("PENDING").GetInt32());
+                Assert.Equal(shipped, counts.GetProperty("SHIPPED").GetInt32());
+                Assert.Equal(cancelled, counts.GetProperty("CANCELLED").GetInt32());
+                Assert.DoesNotContain("Synthetic private fixture", json.RootElement.GetRawText());
+            }
+            foreach (var query in new[] { "", "?at=", "?at=2027-02-30T00:00:00Z",
+                "?at=2027-01-01", "?at=2027-01-01T00:00:00", "?at=2027-01-01T00:00:00Z&AT=2027-01-01T00:00:02Z",
+                "?at=2027-01-01T00:00:00Z&other=1", "?at=2027-01-01T00:00:00.12345678Z", "?at=2027-01-01T00:00:00.Z" })
+            {
+                using var invalid = await client.GetAsync(path + query);
+                Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            }
+            Assert.Equal(2, repository.GetAllOrders().Count);
+            Assert.Equal(3, repository.GetOrderHistory("A").Count);
+        }
+        finally { await app.StopAsync(); }
+    }
+
     [Fact]
     public async Task MalformedUnicodeJsonIsRejectedBeforeAnyCommand()
     {
@@ -91,6 +154,47 @@ public sealed class OrderHttpApiTests
             Assert.Equal(1, page.RootElement.GetProperty("totalMatching").GetInt32());
             Assert.Equal("DEMO-A", Assert.Single(page.RootElement.GetProperty("items").EnumerateArray()).GetProperty("orderId").GetString());
             Assert.Equal(2, repository.GetAllOrders().Count);
+        }
+        finally { await app.StopAsync(); }
+    }
+
+    [Fact]
+    public async Task OrderListSupportsInclusiveAmountRangeAndRejectsMalformedRanges()
+    {
+        var repository = new OrderRepository();
+        repository.AddOrder(new Order("A", "Synthetic", 1.25m, "PENDING"));
+        repository.AddOrder(new Order("B", "Synthetic", 2m, "PENDING"));
+        repository.AddOrder(new Order("C", "Synthetic", 2m, "CONFIRMED"));
+        repository.AddOrder(new Order("D", "Synthetic", 3m, "PENDING"));
+        await using var app = OrderHttpApi.Create(repository, Token, 0);
+        await app.StartAsync();
+        try
+        {
+            var address = Assert.Single(app.Services.GetRequiredService<IServer>()
+                .Features.Get<IServerAddressesFeature>()!.Addresses);
+            using var client = new HttpClient { BaseAddress = new Uri(address) };
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/orders?minAmount=1.25&maxAmount=2")).StatusCode);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+            using var valid = await client.GetAsync("/orders?MINAMOUNT=1.25&maxAmount=2&status=pending&pageSize=1&page=1");
+            Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+            using var json = JsonDocument.Parse(await valid.Content.ReadAsStringAsync());
+            Assert.Equal(2, json.RootElement.GetProperty("totalMatching").GetInt32());
+            Assert.Equal(4, json.RootElement.GetProperty("totalOrders").GetInt32());
+            Assert.Equal(3.25m, json.RootElement.GetProperty("matchingAmount").GetDecimal());
+            Assert.Equal("B", Assert.Single(json.RootElement.GetProperty("items").EnumerateArray()).GetProperty("orderId").GetString());
+            foreach (var query in new[] { "minAmount=1", "maxAmount=2", "minAmount=&maxAmount=2",
+                "minAmount=2&maxAmount=1", "minAmount=-1&maxAmount=2", "minAmount=1,25&maxAmount=2",
+                "minAmount=1e0&maxAmount=2", "minAmount=1&MINAMOUNT=1&maxAmount=2",
+                "minAmount=0.00000000000000000000000000001&maxAmount=2" })
+            {
+                using var invalid = await client.GetAsync("/orders?" + query);
+                Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+                Assert.True(invalid.Headers.CacheControl?.NoStore);
+                using var error = JsonDocument.Parse(await invalid.Content.ReadAsStringAsync());
+                Assert.Equal("invalid_filter", error.RootElement.GetProperty("error").GetString());
+                Assert.Single(error.RootElement.EnumerateObject());
+            }
+            Assert.Equal(4, repository.GetAllOrders().Count);
         }
         finally { await app.StopAsync(); }
     }
@@ -211,8 +315,24 @@ public sealed class OrderHttpApiTests
             Assert.Equal(30m, json.RootElement.GetProperty("averageOrderAmount").GetDecimal());
             Assert.Equal(7, json.RootElement.EnumerateObject().Count());
             Assert.Equal(2, repository.GetAllOrders().Count);
+            using var mistyped = await client.GetAsync("/summary/orders?status=PENDING");
+            Assert.Equal(HttpStatusCode.BadRequest, mistyped.StatusCode);
+            Assert.True(mistyped.Headers.CacheControl?.NoStore);
+            using var mistake = JsonDocument.Parse(await mistyped.Content.ReadAsStringAsync());
+            Assert.Equal("invalid_filter", mistake.RootElement.GetProperty("error").GetString());
+            Assert.Single(mistake.RootElement.EnumerateObject());
             repository.AddOrder(new Order("OVERFLOW", "Synthetic", decimal.MaxValue, "PENDING"));
             Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.GetAsync("/summary/orders")).StatusCode);
+            using var counts = await client.GetAsync("/summary/orders/counts");
+            Assert.Equal(HttpStatusCode.OK, counts.StatusCode);
+            Assert.True(counts.Headers.CacheControl?.NoStore);
+            using var countsJson = JsonDocument.Parse(await counts.Content.ReadAsStringAsync());
+            Assert.Equal(3, countsJson.RootElement.GetProperty("orderCount").GetInt32());
+            Assert.Equal(2, countsJson.RootElement.GetProperty("countsByStatus").GetProperty("PENDING").GetInt32());
+            Assert.Equal(1, countsJson.RootElement.GetProperty("countsByStatus").GetProperty("CANCELLED").GetInt32());
+            Assert.Equal(2, countsJson.RootElement.EnumerateObject().Count());
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/summary/orders/counts?status=PENDING")).StatusCode);
+
         }
         finally { await app.StopAsync(); }
     }

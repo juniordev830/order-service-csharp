@@ -19,6 +19,7 @@ atômica no catálogo limitado a 10.000 registros por instância. OrderFinancial
 | [OrderRepository.cs](../OrderRepository.cs) | Implementação | `OrderService`, `OrderRepository`, `AddOrder`, `NormalizeStatus`, `UpdateOrderStatus`, `GetOrderById`, `GetAllOrders` |
 | [OrderCommandProcessor.cs](../OrderCommandProcessor.cs) | Fila local limitada | `CreateAsync`, `TransitionAsync`, `StopAsync` |
 | [OrderHttpApi.cs](../OrderHttpApi.cs) | Adaptador HTTP local | `Create`, DTOs, endpoints e autenticação |
+| [scripts/package_candidate.py](../scripts/package_candidate.py) | Candidato interno | `build`, `read_source`: coleta limitada e rechecagem de metadados antes de criar o ZIP |
 | [Program.cs](../Program.cs) | Implementação | `OrderService`, `Program`, `Main` |
 
 ## Configuração e referências

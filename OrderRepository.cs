@@ -248,6 +248,30 @@ namespace OrderService
             }
         }
 
+        /// <summary>Counts recorded states at an inclusive instant, without serializing orders.</summary>
+        public OrderCountSnapshot CountByStatusAt(DateTimeOffset reference)
+        {
+            lock (_sync)
+            {
+                var counts = AllowedTransitions.Keys.ToDictionary(
+                    status => status, _ => 0, StringComparer.Ordinal);
+                int total = 0;
+                foreach (var events in _history.Values)
+                {
+                    // Event timestamps are nondecreasing. Ties use the later sequence.
+                    for (int index = events.Count - 1; index >= 0; index--)
+                    {
+                        if (events[index].OccurredAtUtc > reference) continue;
+                        counts[events[index].Status]++;
+                        total++;
+                        break;
+                    }
+                }
+                return new OrderCountSnapshot(total,
+                    new System.Collections.ObjectModel.ReadOnlyDictionary<string, int>(counts));
+            }
+        }
+
         // Return a read-only snapshot detached from the repository's internal list.
         public IReadOnlyList<Order> GetAllOrders()
         {
